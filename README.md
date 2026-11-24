@@ -17,6 +17,7 @@ ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-int
 - 已由现场观察确认：大灯闪烁；手动转轮时编码器计数有反馈。
 - 尚待解决：RGB 单灯无反应，电机 PWM 测试未转动。
 - 脚本新增只读 `status` 和手动 `calibrate` 命令；编码器 CSV 会输出计数/秒，转速和轮缘里程列仍需实测每圈计数及轮径。
+- 手动转同一完整车轮 1 圈，四路增量为 `[8, 139, 0, -3856]`，确认该轮对应通道 4；初测为 3856 次/圈，待同轮 3 圈复测确认，暂不作为最终测速参数。
 - 老师的点灯实验实际要求控制 AT32 板载 PC1 LED，与现有 RGB 串口演示不同。
 - 老师已同意先跳过缺附件部分。尚未完成 OpenHarmony 编译和烧录；还需找到指导中引用的 Template/vendor、Template/device 及原理图附件。初始化指导混用了 Hi3861/RISC-V 与 AT32 步骤，需要核对配套工程。
 - PC1 点灯的 C 源码与 GN 片段已整理在 [firmware/](firmware/README.md)，尚未构建、烧录或验证实物。
@@ -28,12 +29,14 @@ ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-int
 ```sh
 # 在小车终端运行；两个命令都不会启动电机。
 python3 ~/icar_lab.py status
-python3 ~/icar_lab.py calibrate --wheel 1 --turns 3
+python3 ~/icar_lab.py calibrate --turns 1
 ```
 
-标定时按提示沿同一方向手动转满 3 圈，确认通道编号与物理车轮对应。得到 `counts_per_turn` 后，将该值传给 `encoders --counts-per-turn`；对其他通道分别确认参数，不能默认四路完全一致。轮径参数 `--diameter-m` 使用米。
+标定时按提示只转动一个完整车轮（轮毂一起转），实际圈数必须与 `--turns` 一致。程序显示四路增量并自动识别通道，也可用 `--wheel` 显式指定。若通道错误、多个通道明显变化或每圈计数异常小，会拒绝生成标定值；其中每圈 100 次的下限仅为本课程减速编码电机的异常排查阈值，不是测速默认值。
 
-本地或小车上运行协议与测速测试：`python3 -m unittest -v test_icar_lab.py`。当前 5 项测试在本机及小车 Python 3.8 上均通过。
+得到 `counts_per_turn` 后，按程序生成的命令用 `encoders --wheel N --counts-per-turn C` 只采集已标定的通道。对其他通道分别确认参数，不能默认四路完全一致。轮径参数 `--diameter-m` 使用米。
+
+本地或小车上运行协议与测速测试：`python3 -m unittest -v test_icar_lab.py`。当前 9 项测试在本机及小车 Python 3.8 上均通过。
 
 ## 版本管理
 

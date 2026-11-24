@@ -81,29 +81,53 @@ def read_status(serial_port, duration=0.6):
     return result
 
 
+def calibration_result(start_all, end_all, wheel, turns):
+    delta_all = [count_delta(end, start) for start, end in zip(start_all, end_all)]
+    dominant = max(range(4), key=lambda index: abs(delta_all[index])) + 1
+    selected = wheel if wheel is not None else dominant
+    delta = delta_all[selected - 1]
+    counts = abs(delta) / turns
+    result = {'wheel': selected, 'turns': turns, 'start_all': start_all, 'end_all': end_all,
+              'delta_all': delta_all, 'dominant_wheel': dominant,
+              'start': start_all[selected - 1], 'end': end_all[selected - 1], 'delta': delta}
+    reason = None
+    if dominant != selected and abs(delta_all[dominant - 1]) > max(20, abs(delta) * 3):
+        reason = '主要变化在通道 %d，所选通道 %d 不对应本次转动的车轮。' % (dominant, selected)
+    elif counts < 100:
+        # 本课程的编码减速电机理论上每轮一圈有数百次以上计数。
+        # 100 仅用于发现错误通道或异常采集，不是测速默认标定值。
+        reason = '每圈计数异常偏小；本车不应只得到几次或几十次，先核对通道与实际完整圈数。'
+    elif any(abs(value) > max(20, abs(delta) * 0.1)
+             for index, value in enumerate(delta_all) if index != selected - 1):
+        reason = '多个通道明显变化；请只转动一个车轮，排除其他运动后重新标定。'
+    result['valid'] = reason is None
+    if reason:
+        result['reason'] = reason
+    else:
+        result['counts_per_turn'] = counts
+    return result
+
+
 def calibrate(serial_port, wheel, turns):
     input('将所选车轮对齐一个标记，保持静止，按 Enter 记录起点：')
     before = read_status(serial_port)
     if 'encoders' not in before:
         raise RuntimeError('没有收到编码器起点。')
-    start = before['encoders'][wheel - 1]
-    input('起点计数 %d。沿同一方向手动转动第 %d 路车轮 %g 整圈，停稳后按 Enter：'
-          % (start, wheel, turns))
+    input('起点四路计数 %s。只选一个完整车轮，沿同一方向转动 %g 整圈，停稳后按 Enter：'
+          % (before['encoders'], turns))
     after = read_status(serial_port)
     if 'encoders' not in after:
         raise RuntimeError('没有收到编码器终点。')
-    end = after['encoders'][wheel - 1]
-    delta = count_delta(end, start)
-    if delta == 0:
-        raise RuntimeError('所选通道计数未变化；请确认实际轮位与通道编号对应。')
-    counts = abs(delta) / turns
-    print(json.dumps({'wheel': wheel, 'turns': turns, 'start': start, 'end': end,
-                      'delta': delta, 'counts_per_turn': counts}, ensure_ascii=False, indent=2))
+    result = calibration_result(before['encoders'], after['encoders'], wheel, turns)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    if not result['valid']:
+        raise RuntimeError(result['reason'])
     print('本次标定只适用于该通道及当前固件计数方式。')
-    print('采集转速：python3 ~/icar_lab.py encoders --seconds 10 --counts-per-turn %.8g' % counts)
+    print('采集转速：python3 ~/icar_lab.py encoders --wheel %d --seconds 10 --counts-per-turn %.8g'
+          % (result['wheel'], result['counts_per_turn']))
 
 
-def capture(serial_port, duration, counts_per_turn, diameter):
+def capture(serial_port, duration, counts_per_turn, diameter, wheel=None):
     writer = csv.writer(sys.stdout)
     writer.writerow(['elapsed_s', 'motor', 'count', 'delta', 'dt_s', 'rpm', 'signed_wheel_m', 'wheel_travel_m', 'counts_per_second'])
     buffer = bytearray()
@@ -126,6 +150,8 @@ def capture(serial_port, duration, counts_per_turn, diameter):
                 if dt < 0.2:
                     continue
                 for i, value in enumerate(values):
+                    if wheel is not None and i + 1 != wheel:
+                        continue
                     delta = count_delta(value, previous[i])
                     totals[i] += delta
                     travels[i] += abs(delta)
@@ -160,9 +186,10 @@ def main():
     sub.add_parser('stop', help='向四路电机发送零 PWM')
     sub.add_parser('status', help='只读取当前底盘电压、编码器及固件上报速度')
     calibration = sub.add_parser('calibrate', help='手动转动车轮标定每圈计数，不启动电机')
-    calibration.add_argument('--wheel', type=int, required=True, choices=range(1, 5))
+    calibration.add_argument('--wheel', type=int, choices=range(1, 5), help='可选；省略时按四路增量自动识别通道')
     calibration.add_argument('--turns', type=float, default=3.0, help='沿同一方向手动旋转的完整圈数，默认 3')
     enc = sub.add_parser('encoders', help='只接收自动上报的编码器计数，输出 CSV')
+    enc.add_argument('--wheel', type=int, choices=range(1, 5), help='只输出指定通道，避免混用单轮标定值')
     enc.add_argument('--seconds', type=float, default=10)
     enc.add_argument('--counts-per-turn', type=float, help='实测车轮每转一圈的计数')
     enc.add_argument('--diameter-m', type=float, help='实测轮径，米')
@@ -195,7 +222,7 @@ def main():
             port.flush()
             time.sleep(0.01)
         if args.action == 'encoders':
-            capture(port, args.seconds, args.counts_per_turn, args.diameter_m)
+            capture(port, args.seconds, args.counts_per_turn, args.diameter_m, args.wheel)
         elif args.action == 'status':
             print(json.dumps(read_status(port), ensure_ascii=False, indent=2))
         elif args.action == 'calibrate':

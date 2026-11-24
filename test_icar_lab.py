@@ -90,6 +90,40 @@ class TelemetryTests(unittest.TestCase):
         result, _ = json.JSONDecoder().raw_decode(output.getvalue())
         self.assertEqual(result['counts_per_turn'], 100)
 
+    def test_selected_channel_is_the_only_wheel_in_speed_csv(self):
+        serial_port = SerialReports([
+            report(0x0D, struct.pack('<4i', 100, 200, 300, 0)),
+            report(0x0D, struct.pack('<4i', 100, 200, 300, 10)),
+        ])
+        output = io.StringIO()
+        with patch.object(lab.time, 'monotonic', side_effect=[0, 0, 0.01, 0.25, 0.26, 1.1]):
+            with contextlib.redirect_stdout(output):
+                lab.capture(serial_port, 1, 100, None, wheel=4)
+        rows = list(csv.DictReader(io.StringIO(output.getvalue())))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['motor'], '4')
+        self.assertAlmostEqual(float(rows[0]['rpm']), 24)
+
+    def test_wrong_channel_does_not_produce_a_calibration_value(self):
+        result = lab.calibration_result([-103, 0, 0, 0], [-117, 0, 0, -7392], 1, 3)
+        self.assertFalse(result['valid'])
+        self.assertEqual(result['dominant_wheel'], 4)
+        self.assertNotIn('counts_per_turn', result)
+
+    def test_auto_detects_channel_four_and_scales_with_turns(self):
+        for turns in (1, 3):
+            result = lab.calibration_result([0, 0, 0, 100], [0, 0, 0, 100 - 2464 * turns], None, turns)
+            self.assertTrue(result['valid'])
+            self.assertEqual(result['wheel'], 4)
+            self.assertEqual(result['counts_per_turn'], 2464)
+
+    def test_tiny_or_multiple_channel_changes_are_not_valid_calibrations(self):
+        for end in ([14, 0, 0, 0], [93, 0, 0, 0], [2464, 500, 0, 0]):
+            with self.subTest(end=end):
+                result = lab.calibration_result([0] * 4, end, None, 1)
+                self.assertFalse(result['valid'])
+                self.assertNotIn('counts_per_turn', result)
+
 
 if __name__ == '__main__':
     unittest.main()
