@@ -17,7 +17,7 @@ ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-int
 - 已由现场观察确认：大灯闪烁；手动转轮时编码器计数有反馈。
 - 尚待解决：RGB 单灯无反应，电机 PWM 测试未转动。
 - 脚本新增只读 `status` 和手动 `calibrate` 命令；编码器 CSV 会输出计数/秒，转速和轮缘里程列仍需实测每圈计数及轮径。
-- 通道 4 手动标定：1 圈为 3856 次，3 圈为 11540 次（3846.67 次/圈），两次每圈结果相差约 0.24%。实验测速采用三圈结果 `--wheel 4 --counts-per-turn 3846.6667`，尚待采集 RPM；其他通道需分别标定。
+- 通道 4 手动标定：1 圈为 3856 次，3 圈为 11540 次（3846.67 次/圈），两次每圈结果相差约 0.24%。采用三圈结果采集到 63 条手动转轮数据，初始为 0 RPM，速度幅值最高约 12.18 RPM；末尾仍为 -1.84 RPM，尚未记录末尾停稳归零。其他通道需分别标定，电机驱动测速尚未完成。
 - 老师的点灯实验实际要求控制 AT32 板载 PC1 LED，与现有 RGB 串口演示不同。
 - 老师已同意先跳过缺附件部分。尚未完成 OpenHarmony 编译和烧录；还需找到指导中引用的 Template/vendor、Template/device 及原理图附件。初始化指导混用了 Hi3861/RISC-V 与 AT32 步骤，需要核对配套工程。
 - PC1 点灯的 C 源码与 GN 片段已整理在 [firmware/](firmware/README.md)，尚未构建、烧录或验证实物。
