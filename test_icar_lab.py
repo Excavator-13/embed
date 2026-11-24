@@ -5,7 +5,7 @@ import json
 import math
 import struct
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import icar_lab as lab
 
@@ -32,6 +32,30 @@ class SerialReports:
 
 
 class TelemetryTests(unittest.TestCase):
+    def test_stop_retries_after_a_lost_command_and_continued_motion(self):
+        send = Mock(side_effect=[OSError('temporary write failure')] + [None] * 9)
+        snapshots = [{'encoders': [0, 0, 0, count]} for count in (10, 20, 30, 30)]
+        with patch.object(lab, 'read_status', side_effect=snapshots), patch.object(lab.time, 'sleep'):
+            result = lab.stop_motors(send, object(), wheel=4)
+        self.assertEqual(result['encoders'][3], 30)
+        self.assertEqual(send.call_count, 10)
+        self.assertTrue(all(call.args == (0x10, [0, 0, 0, 0]) for call in send.call_args_list))
+
+    def test_missing_stop_feedback_is_not_reported_as_stopped(self):
+        send = Mock()
+        with patch.object(lab, 'read_status', return_value={'battery_v': 10.3}), patch.object(lab.time, 'sleep'):
+            with self.assertRaisesRegex(RuntimeError, '未确认停稳.*缺少编码器反馈'):
+                lab.stop_motors(send, object(), wheel=4)
+        self.assertEqual(send.call_count, 15)
+
+    def test_stop_does_not_succeed_when_every_write_fails(self):
+        send = Mock(side_effect=OSError('disconnected'))
+        with patch.object(lab, 'read_status') as read, patch.object(lab.time, 'sleep'):
+            with self.assertRaisesRegex(RuntimeError, '未确认停稳.*disconnected'):
+                lab.stop_motors(send, object(), wheel=4)
+        self.assertEqual(send.call_count, 15)
+        read.assert_not_called()
+
     def test_encoder_frame_every_split_position_and_bad_checksum(self):
         payload = struct.pack('<4i', 10, -20, 2147483647, -2147483648)
         frame = report(0x0D, payload)

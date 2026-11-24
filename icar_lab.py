@@ -170,6 +170,36 @@ def interrupted(signum, frame):
     raise KeyboardInterrupt
 
 
+def stop_motors(send, serial_port, wheel=None):
+    """重复发送零 PWM，并用新鲜编码器读数确认停稳；未确认时明确报错。"""
+    indices = [wheel - 1] if wheel is not None else range(4)
+    reason = '编码器仍在变化'
+    for _ in range(3):
+        sent = False
+        for _ in range(5):
+            try:
+                send(0x10, [0] * 4)
+                sent = True
+            except Exception as exc:
+                reason = str(exc)
+            time.sleep(0.05)
+        if not sent:
+            continue
+        try:
+            before = read_status(serial_port, duration=0.25)
+            after = read_status(serial_port, duration=0.6)
+        except RuntimeError as exc:
+            reason = str(exc)
+            continue
+        if 'encoders' not in before or 'encoders' not in after:
+            reason = '缺少编码器反馈'
+            continue
+        if all(count_delta(after['encoders'][i], before['encoders'][i]) == 0 for i in indices):
+            return after
+        reason = '编码器仍在变化'
+    raise RuntimeError('已重复发送停止指令，但未确认停稳：%s；请现场检查，必要时断开电机电源。' % reason)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', default='/dev/myserial')
@@ -243,7 +273,7 @@ def main():
             send(0x06, [0, 255, 255])
             send(0x05, [args.led] + args.color)
         elif args.action == 'stop':
-            send(0x10, [0] * 4)
+            stop_motors(send, port)
         elif args.action == 'motor':
             values = [0] * 4
             values[args.wheel - 1] = args.pwm & 255
@@ -251,7 +281,7 @@ def main():
                 send(0x10, values)
                 time.sleep(args.seconds)
             finally:
-                send(0x10, [0] * 4)
+                stop_motors(send, port, wheel=args.wheel)
     if args.action in ('light', 'rgb', 'stop', 'motor'):
         print('指令已发送；实际灯光/转动效果需现场观察。')
 
