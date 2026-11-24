@@ -1,0 +1,21 @@
+# AT32 板载 PC1 点灯
+
+根据老师《实验2：氛围灯单灯控制》整理的源码。**尚未在配套 OpenHarmony 工程中构建、链接或烧录**；缺失 Template/vendor、Template/device 的部分按老师要求先跳过。
+
+`led_demo/` 包含 GPIO 初始化、开灯/关灯、线程创建及 GN 构建片段。PC1 高电平点亮，低电平熄灭；线程约每 0.5 秒切换一次状态，并打印 `led on` / `led off`。延时按内核 tick 频率换算，不假定 `osDelay(500)` 一定是 500 毫秒。
+
+相对指导书，补齐了 `bsp_led_on()` / `bsp_led_off()` 实现，统一 `led_demo` 目录，使用符合 CMSIS-RTOS2 的 `void (*)(void *)` 线程入口，并完整初始化线程属性和 GPIO 参数。
+
+取得配套工程后：
+
+1. 将 `led_demo/` 放入 `vendor/hihope/HIHOPE-HH-SLHSP104/demo/`。
+2. 在已有 `demo/BUILD.gn` 的 `lite_component("demo_group")` 中加入 `"led_demo:led_demo"`。若已有其他 features，保留所需配置，并检查是否与本示例重复控制 PC1。
+3. 按课程工程的链接规则，在产品固件目标中加入 `deps += [ "demo:demo_group" ]` 和 `explicit_libs += [ "led_demo" ]`，已有项不重复添加。
+4. 确认 BSP 头文件、芯片宏、链接脚本和工具链配置。这里的 GN 片段依赖课程工程提供这些配置，本目录不能独立生成 AT32 固件。
+5. 按指导书的产品目标构建，保留真实构建日志：
+
+```sh
+./build.sh --product-name HIHOPE-HH-SLHSP104 --ccache --no-prebuilt-sdk
+```
+
+烧录后还需要现场验证 PC1 LED，而非大灯或 RGB 灯。当前已有的大灯串口演示不能作为本固件成功运行的证据。

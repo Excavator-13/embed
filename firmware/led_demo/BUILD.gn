@@ -1,0 +1,14 @@
+# 按课程指导的工程布局整理；需在配套 AT32 工程中验证。
+static_library("led_demo") {
+  sources = [
+    "bsp_led.c",
+    "main.c",
+  ]
+
+  include_dirs = [
+    "//commonlibrary/utils_lite/include",
+    "//kernel/liteos_m/kal/cmsis",
+    "//base/iothardware/peripheral/interfaces/inner_api",
+    "//device/soc/artery/at32f4xx/libraries/drivers/inc",
+  ]
+}

@@ -16,12 +16,24 @@ ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-int
 - 实车脚本：`/home/jetson/icar_lab.py`；本地源文件：`icar_lab.py`。
 - 已由现场观察确认：大灯闪烁；手动转轮时编码器计数有反馈。
 - 尚待解决：RGB 单灯无反应，电机 PWM 测试未转动。
-- 编码器 CSV 的转速和轮缘里程列，需要提供每圈计数及轮径才能计算。
+- 脚本新增只读 `status` 和手动 `calibrate` 命令；编码器 CSV 会输出计数/秒，转速和轮缘里程列仍需实测每圈计数及轮径。
 - 老师的点灯实验实际要求控制 AT32 板载 PC1 LED，与现有 RGB 串口演示不同。
-- 尚未完成 OpenHarmony 编译和烧录；还需找到指导中引用的 Template/vendor、Template/device 及原理图附件。初始化指导混用了 Hi3861/RISC-V 与 AT32 步骤，需要核对配套工程。
-- 2026-11-24 登录时，自带控制应用 `Rosmaster-App/rosmaster/app.py` 正在运行。PID 会变化，独立串口测试前重新检查占用，不要直接沿用上次的 PID。
+- 老师已同意先跳过缺附件部分。尚未完成 OpenHarmony 编译和烧录；还需找到指导中引用的 Template/vendor、Template/device 及原理图附件。初始化指导混用了 Hi3861/RISC-V 与 AT32 步骤，需要核对配套工程。
+- PC1 点灯的 C 源码与 GN 片段已整理在 [firmware/](firmware/README.md)，尚未构建、烧录或验证实物。
+- 2026-11-24 小车重启后已正常中断自带控制应用 `Rosmaster-App/rosmaster/app.py`，释放串口供独立实验使用。下次重启可能再次自启，测试前重新检查，不沿用旧 PID。
+- 继续测试时底盘电压曾上报 9.1V，之后为 9.6V；用户确认尚未充分充电，所以未启动电机。预装控制 APP 的电压显示被写死为 12.3V，不能作为实测电压依据。
 
 具体操作见 [实验实施说明.md](实验实施说明.md)。执行硬件测试前先正常退出占用底盘串口的控制 APP，电机测试时将四轮悬空。
+
+```sh
+# 在小车终端运行；两个命令都不会启动电机。
+python3 ~/icar_lab.py status
+python3 ~/icar_lab.py calibrate --wheel 1 --turns 3
+```
+
+标定时按提示沿同一方向手动转满 3 圈，确认通道编号与物理车轮对应。得到 `counts_per_turn` 后，将该值传给 `encoders --counts-per-turn`；对其他通道分别确认参数，不能默认四路完全一致。轮径参数 `--diameter-m` 使用米。
+
+本地或小车上运行协议与测速测试：`python3 -m unittest -v test_icar_lab.py`。当前 5 项测试在本机及小车 Python 3.8 上均通过。
 
 ## 版本管理
 

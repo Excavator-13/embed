@@ -2,6 +2,7 @@
 """iCar 现有底盘固件的功能演示；不替代 OpenHarmony 底层驱动实验。"""
 import argparse
 import csv
+import json
 import math
 import os
 from pathlib import Path
@@ -59,9 +60,52 @@ def port_owners(port):
     return sorted(owners)
 
 
+def read_status(serial_port, duration=0.6):
+    """丢弃积压数据后接收当前自动上报；不发送控制指令。"""
+    serial_port.reset_input_buffer()
+    buffer = bytearray()
+    result = {'encoder_frames': 0}
+    deadline = time.monotonic() + duration
+    while time.monotonic() < deadline:
+        buffer.extend(serial_port.read(max(1, min(serial_port.in_waiting, 4096))))
+        for function, payload in receive_frames(buffer):
+            if function == 0x0D and len(payload) == 16:
+                result['encoders'] = list(struct.unpack('<4i', payload))
+                result['encoder_frames'] += 1
+            elif function == 0x0A and len(payload) >= 7:
+                vx, vy, vz, battery = struct.unpack('<3hB', payload[:7])
+                result['battery_v'] = battery / 10.0
+                result['reported_motion'] = [vx / 1000.0, vy / 1000.0, vz / 1000.0]
+    if 'encoders' not in result and 'battery_v' not in result:
+        raise RuntimeError('没有收到有效状态帧；请检查串口和固件自动上报。')
+    return result
+
+
+def calibrate(serial_port, wheel, turns):
+    input('将所选车轮对齐一个标记，保持静止，按 Enter 记录起点：')
+    before = read_status(serial_port)
+    if 'encoders' not in before:
+        raise RuntimeError('没有收到编码器起点。')
+    start = before['encoders'][wheel - 1]
+    input('起点计数 %d。沿同一方向手动转动第 %d 路车轮 %g 整圈，停稳后按 Enter：'
+          % (start, wheel, turns))
+    after = read_status(serial_port)
+    if 'encoders' not in after:
+        raise RuntimeError('没有收到编码器终点。')
+    end = after['encoders'][wheel - 1]
+    delta = count_delta(end, start)
+    if delta == 0:
+        raise RuntimeError('所选通道计数未变化；请确认实际轮位与通道编号对应。')
+    counts = abs(delta) / turns
+    print(json.dumps({'wheel': wheel, 'turns': turns, 'start': start, 'end': end,
+                      'delta': delta, 'counts_per_turn': counts}, ensure_ascii=False, indent=2))
+    print('本次标定只适用于该通道及当前固件计数方式。')
+    print('采集转速：python3 ~/icar_lab.py encoders --seconds 10 --counts-per-turn %.8g' % counts)
+
+
 def capture(serial_port, duration, counts_per_turn, diameter):
     writer = csv.writer(sys.stdout)
-    writer.writerow(['elapsed_s', 'motor', 'count', 'delta', 'dt_s', 'rpm', 'signed_wheel_m', 'wheel_travel_m'])
+    writer.writerow(['elapsed_s', 'motor', 'count', 'delta', 'dt_s', 'rpm', 'signed_wheel_m', 'wheel_travel_m', 'counts_per_second'])
     buffer = bytearray()
     start = time.monotonic()
     last_time = None
@@ -88,7 +132,7 @@ def capture(serial_port, duration, counts_per_turn, diameter):
                     rpm = delta * 60 / (counts_per_turn * dt) if counts_per_turn else ''
                     scale = math.pi * diameter / counts_per_turn if counts_per_turn and diameter else None
                     writer.writerow([round(now - start, 6), i + 1, value, delta, round(dt, 6),
-                                     rpm, totals[i] * scale if scale else '', travels[i] * scale if scale else ''])
+                                     rpm, totals[i] * scale if scale else '', travels[i] * scale if scale else '', delta / dt])
                 sys.stdout.flush()
                 samples += 1
             previous, last_time = values, now
@@ -114,6 +158,10 @@ def main():
     motor.add_argument('--pwm', type=int, required=True, help='-40 到 40；正负号代表驱动方向')
     motor.add_argument('--seconds', type=float, default=1.0)
     sub.add_parser('stop', help='向四路电机发送零 PWM')
+    sub.add_parser('status', help='只读取当前底盘电压、编码器及固件上报速度')
+    calibration = sub.add_parser('calibrate', help='手动转动车轮标定每圈计数，不启动电机')
+    calibration.add_argument('--wheel', type=int, required=True, choices=range(1, 5))
+    calibration.add_argument('--turns', type=float, default=3.0, help='沿同一方向手动旋转的完整圈数，默认 3')
     enc = sub.add_parser('encoders', help='只接收自动上报的编码器计数，输出 CSV')
     enc.add_argument('--seconds', type=float, default=10)
     enc.add_argument('--counts-per-turn', type=float, help='实测车轮每转一圈的计数')
@@ -123,6 +171,8 @@ def main():
         parser.error('RGB 值必须在 0 到 255 之间')
     if args.action == 'motor' and (abs(args.pwm) > 40 or not 0 < args.seconds <= 3):
         parser.error('本演示限定 PWM 在 -40 到 40，持续时间在 0 到 3 秒之间')
+    if args.action == 'calibrate' and (not math.isfinite(args.turns) or not 1 <= args.turns <= 100 or not args.turns.is_integer()):
+        parser.error('手动旋转圈数必须是 1 到 100 之间的整数')
     if args.action == 'encoders':
         if not 0 < args.seconds <= 300:
             parser.error('采集时间必须在 0 到 300 秒之间')
@@ -146,6 +196,10 @@ def main():
             time.sleep(0.01)
         if args.action == 'encoders':
             capture(port, args.seconds, args.counts_per_turn, args.diameter_m)
+        elif args.action == 'status':
+            print(json.dumps(read_status(port), ensure_ascii=False, indent=2))
+        elif args.action == 'calibrate':
+            calibrate(port, args.wheel, args.turns)
         elif args.action == 'light':
             if args.state == 'blink':
                 try:
@@ -171,7 +225,7 @@ def main():
                 time.sleep(args.seconds)
             finally:
                 send(0x10, [0] * 4)
-    if args.action != 'encoders':
+    if args.action in ('light', 'rgb', 'stop', 'motor'):
         print('指令已发送；实际灯光/转动效果需现场观察。')
 
 
