@@ -5,10 +5,16 @@
 ## 连接小车
 
 ```sh
-ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive jetson@10.64.18.87
+ssh jetson@10.64.18.87
 ```
 
-使用密码交互登录，密码不写入脚本或仓库。2026-11-24 已验证密码登录成功。
+2026-11-24 已修正小车 `~/.ssh/authorized_keys` 中原公钥的字符抄写错误，使用本机现有 Ed25519 密钥、禁用密码回退的实测登录成功。原文件已备份到小车 `~/.ssh/authorized_keys.before-fix-20261124-145957`。
+
+需要明确使用密码时执行下列命令；密码不写入脚本或仓库。
+
+```sh
+ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive jetson@10.64.18.87
+```
 
 ## 当前状态
 
