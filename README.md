@@ -33,6 +33,8 @@ ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-int
 
 具体操作见 [实验实施说明.md](实验实施说明.md)。执行硬件测试前先正常退出占用底盘串口的控制 APP，电机测试时将四轮悬空。
 
+断电后黑屏、触控 USB 反复掉线、预装课程附件复查范围，以及当天未完成项，见 [排查记录20261124.md](排查记录20261124.md)。目前屏幕未确认恢复；宿主常见目录及 14 个 Docker 文件层中尚未找到课程 AT32/OpenHarmony 工程。
+
 ```sh
 # 在小车终端运行；两个命令都不会启动电机。
 python3 ~/icar_lab.py status
