@@ -43,6 +43,7 @@ static void MainEntry(void)
         .priority = osPriorityNormal,
     };
 
+    printf("HelloWorld\r\n");
     bsp_led_init();
     if (osThreadNew(LedTask, NULL, &attributes) == NULL) {
         printf("LED_Task create failed\n");
