@@ -6,7 +6,9 @@ __pycache__/
 /firmware/artifacts/
 
 # 原始课程资料与提取文本保留在本地。
+/Template/
 /实验2/
+/实验3/
 /智能小车使用手册.pdf
 /智能小车使用手册.txt
 
