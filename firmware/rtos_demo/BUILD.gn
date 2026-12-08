@@ -1,0 +1,11 @@
+static_library("rtos_demo") {
+  sources = [ "main.c" ]
+
+  # Keep constant log strings on the BSP's printf path.
+  cflags = [ "-fno-builtin-printf" ]
+
+  include_dirs = [
+    "//commonlibrary/utils_lite/include",
+    "//kernel/liteos_m/kal/cmsis",
+  ]
+}

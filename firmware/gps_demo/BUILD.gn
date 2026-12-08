@@ -1,0 +1,12 @@
+static_library("gps_demo") {
+  sources = [
+    "gnss_rmc.c",
+    "uart7_gps.c",
+  ]
+
+  include_dirs = [
+    "//commonlibrary/utils_lite/include",
+    "//kernel/liteos_m/kal/cmsis",
+    "//device/soc/artery/at32f4xx/libraries/drivers/inc",
+  ]
+}
