@@ -1,6 +1,6 @@
 # AT32 板载 PC1 点灯
 
-根据老师《实验2：氛围灯单灯控制》整理的源码。用补发的 `Template/vendor`、`Template/device` 和 OpenHarmony 4.1 mini 已构建 HelloWorld + PC1 合并固件，**尚未烧录或实物验收**。见 [PC1 编译记录](PC1编译记录.md)和 [Windows 交付包](artifacts/AT32-HelloWorld-PC1-20261201.zip)。
+根据老师《实验2：氛围灯单灯控制》整理的源码。用补发的 `Template/vendor`、`Template/device` 和 OpenHarmony 4.1 mini 已构建 HelloWorld + PC1 合并固件。2026-12-08 已烧录并通过下载校验，启动串口输出和 PC1 闪灯待验收。见 [PC1 编译记录](PC1编译记录.md)、[Windows 交付包](artifacts/AT32-HelloWorld-PC1-20261201.zip)和[烧录记录](../交接.md#当前停在哪)。
 
 `led_demo/` 包含启动时的一次 `HelloWorld` 输出、GPIO 初始化、开灯/关灯、线程创建及 GN 构建片段。PC1 高电平点亮，低电平熄灭；线程约每 0.5 秒切换一次状态，并打印 `led on` / `led off`。延时按内核 tick 频率换算，不假定 `osDelay(500)` 一定是 500 毫秒。
 
