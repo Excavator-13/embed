@@ -1,6 +1,6 @@
 # 实验三任务七：GPS/北斗 RMC 离线解析
 
-2026-12-01：完成可移植 C 解析模块的本机测试和 Cortex-M4 交叉编译。样例均为测试数据，不是小车采集的位置；未接车、未烧录，不影响正在烧录的 HelloWorld + PC1 交付包。
+12 月 1 日完成可移植 C 解析模块，12 月 8 日完成 UART7 接收和 AT32 完整固件构建。离线样例使用测试数据，实车定位待验收。
 
 ## 已验证结果
 
@@ -24,8 +24,21 @@ arm-none-eabi-gcc -std=c99 -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 \
   -c firmware/gps_demo/gnss_rmc.c -o "$build_dir/gnss_rmc.o"
 ```
 
-## 后续接入
+## UART7 固件
 
-给每路串口一个零初始化的 `GnssRmcReader`，在接收任务中将字节依序交给 `gnss_rmc_feed`。只有返回 `GNSS_RMC_FIX` 才能输出本帧坐标；其他返回值不会改写结果，不能把旧坐标当成本帧定位。这个接口不读串口，也不依赖 RTOS。
+`uart7_gps.c` 按课件在 PE7 接收，默认 115200、8N1，可通过编译宏 `GNSS_UART7_BAUD` 调整。模块只需向底盘发送数据，PE8 无需连接。UART7 中断将字节放入缓冲区，GPS 线程调用 `gnss_rmc_feed`，在调试串口 USART2 上输出有效定位。接收错误或缓冲区溢出时，丢弃队列和当前半帧，从下一条 NMEA 报文重新同步。输出形式如下。
 
-实验指导第 1.2.2、1.2.4 节示例用 UART7（PE7 接收、PE8 发送，示例参数 115200）。下一步先接入 UART7 在本机编译，现场再核对接线与实际模块波特率、采集原始报文，并以有效定位和串口结果验收。离线样例不代替现场定位。
+```text
+GNSS UART7 RX 115200 8N1
+GNSS UTC=123519 lat=48.117300 lon=11.516667
+```
+
+在 OpenHarmony 4.1 mini 源码树放入老师的 `Template/device` 和 `Template/vendor`，再把本目录复制到 `vendor/hihope/HIHOPE-HH-SLHSP104/demo/gps_demo/`。该产品的 `demo/BUILD.gn` 中将 `"led_demo:led_demo"` 改为 `"gps_demo:gps_demo"`，产品根 `BUILD.gn` 的 `explicit_libs` 中将 `"led_demo"` 改为 `"gps_demo"`，保留 `demo:demo_group` 依赖。使用与 [PC1 完整固件构建](../PC1编译记录.md#完整固件构建)相同的板级工程和临时兼容修正。
+
+```sh
+python3 build/hb/main.py build --product-name HIHOPE-HH-SLHSP104
+```
+
+复测 5 组解析测试，通过 UART7 源码的 Cortex-M4 严格编译，并用 Arm GNU 10.3.1 完整构建产品。产物为 159096 字节的 BIN，核对了 `UART7_IRQn` 的向量指向 `UART7_IRQHandler`，以及 `gps_entry` 和 `gnss_rmc_feed` 链接结果。BIN 的 SHA-256 为 `060bb85f389b79c2544ae39529f60532b0f7fcc3981c13c297d278a9e84b6a34`。产物和构建日志保存在 [gps-uart7-20261208](../artifacts/gps-uart7-20261208/)。
+
+实车验收前，确认有可回刷的原底盘固件，再与实验二烧录人员协调使用小车。现场核对模块供电、PE7 接线和实际波特率，采集原始 NMEA 报文，并在 USART2 日志中核对有效定位的 UTC 和经纬度。
