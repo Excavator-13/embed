@@ -42,3 +42,23 @@ python3 build/hb/main.py build --product-name HIHOPE-HH-SLHSP104
 复测 5 组解析测试，通过 UART7 源码的 Cortex-M4 严格编译，并用 Arm GNU 10.3.1 完整构建产品。产物为 159096 字节的 BIN，核对了 `UART7_IRQn` 的向量指向 `UART7_IRQHandler`，以及 `gps_entry` 和 `gnss_rmc_feed` 链接结果。BIN 的 SHA-256 为 `060bb85f389b79c2544ae39529f60532b0f7fcc3981c13c297d278a9e84b6a34`。产物和构建日志保存在 [gps-uart7-20261208](../artifacts/gps-uart7-20261208/)。
 
 实车验收前，确认有可回刷的原底盘固件，再与实验二烧录人员协调使用小车。现场核对模块供电、PE7 接线和实际波特率，采集原始 NMEA 报文，并在 USART2 日志中核对有效定位的 UTC 和经纬度。
+
+### 2026-12-15 烧录与启动验证
+
+- **固件校验与烧录**：确认 `HIHOPE-HH-SLHSP104.bin`（159096 字节）SHA-256 为 `060bb85f389b79c2544ae39529f60532b0f7fcc3981c13c297d278a9e84b6a34`，与构建记录一致。烧录时遇到芯片开启访问保护提示，在 `Artery ISP Multi-Port Programmer_ V2.0.27` 解除访问保护后重新烧录；但解除保护会将用户系统数据 `EOPB0` 复位为默认 `96KB SRAM`，导致上电时 LiteOS-M 初始化 200 KB 系统堆（`R6=0x32000`）在 `PC=0x0800d3d6` 触发 `exc in init`（Type 785）HardFault。
+- **选项字节修复与重刷**：通过「用户系统数据文件」编辑将 `EOPB0` 改为 `224KB SRAM`、`FAP` 改为 `禁用`（`A5`）写入芯片（写入关闭保护会自动擦除主 Flash），随后重新烧录任务七 BIN。
+- **串口启动日志**：`BOOT1` 拨回 `GND` 并断电重启，通过 USB 转 TTL 接主板 USART2（`COM5`，115200 8N1）在 30 秒内抓到 150 字节完整启动日志（零报错）：
+
+```text
+entering kernel init...
+hilog will init.
+
+hievent will init.
+
+hievent init success.
+Entering scheduler
+hiview init success.
+GNSS UART7 RX 115200 8N1
+```
+
+- **当前停点**：室内 30 秒内未输出有效定位坐标（固件仅在 RMC 状态为 `A` 时打印 `GNSS UTC=...`）。下一步需核对 GPS/北斗模块供电与 `PE7` 接线、确认模块实际波特率（常见出厂默认 9600 与当前固件 115200 是否匹配），并在靠窗或室外环境完成有效定位验收。
