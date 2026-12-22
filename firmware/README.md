@@ -1,6 +1,7 @@
 # AT32 实验固件
 
 - 实验二任务二、三 [HelloWorld + PC1](PC1编译记录.md)，已烧录及实物验收。
+- 实验二任务四 [底层 C 电机及编码器](motor_demo/README.md)，交叉编译、离线测试及完整固件构建通过，待烧录与实物验收。见 [烧录说明](motor_demo/烧录说明.txt)和[本地交付包](artifacts/AT32-Motor-Demo-20261222.zip)。
 - 实验三任务五、六 [I²C 温湿度、气压](i2c_sensors/README.md)与[ADC 光照、可燃气体、PM2.5](adc_sensors/README.md)，完整固件已构建，待烧录及实物验收。见 [Windows 交付说明](传感器烧录说明.txt)和[本地交付包](artifacts/AT32-Sensors-20261222.zip)。
 - 实验三任务七 [GPS/北斗](gps_demo/README.md)，已烧录与启动验证，待实车定位。
 - 实验三任务八 [RTOS 调度](rtos_demo/README.md)，已烧录及串口验收。

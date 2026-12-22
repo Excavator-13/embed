@@ -28,6 +28,7 @@ ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-int
 - RGB 单灯仍无反应。通道 4 已由现场确认可电动转动；PWM 40 测试曾未按预期及时停止，补发停止后已停稳，原因待排查。
 - 脚本提供只读 `status` 和手动 `calibrate` 命令；编码器 CSV 会输出计数/秒，转速和轮缘里程列需传入每圈计数和轮径。
 - 通道 4 手动标定：1 圈为 3856 次，3 圈为 11540 次（3846.67 次/圈），两次每圈结果相差约 0.24%。采用三圈结果采集到 63 条手动转轮数据，速度幅值最高约 12.18 RPM。另补采 3 秒静止数据，12 条计数增量和 RPM 均为零。反向 −20、3 秒测试平均 −11.58 RPM，用户确认“转了，停了”，停止后约 2 秒计数不变。本次实验采用外径约 10 cm，已完成[单轮轮缘里程换算](实验实施说明.md#通道-4-轮缘里程换算)。电机控制、测速和里程换算已按功能验收。
+- 2026-12-22 按主板原理图完成 [任务四底层 C 电机与编码器固件](firmware/motor_demo/README.md)，通过严格交叉编译、离线测试与完整固件构建。新示例初始化全部电机输出为低电平，USART1 接收限时单轮控制命令，TMR6 定时停止。见 [电机固件交付包](firmware/artifacts/AT32-Motor-Demo-20261222.zip)，待实物核对与烧录验收。
 - 老师的点灯实验实际要求控制 AT32 板载 PC1 LED，与现有 RGB 串口演示不同。
 - 老师已补发 `Template/vendor` 和 `Template/device`，含 AT32 板级工程；部分独立原理图仍待确认。AT32 按模板使用 `arm-none-eabi-gcc`，不是课件混入的 Hi3861/RISC-V 工具链。
 - 2026-12-22 找回 Artery 官方 I²C 辅助库，实验三任务五、六已完成 [I²C 温湿度、气压](firmware/i2c_sensors/README.md) 与 [ADC 光照、可燃气体、PM2.5](firmware/adc_sensors/README.md) 固件完整构建，两份 BIN 和烧录操作说明见 [传感器交付包](firmware/artifacts/AT32-Sensors-20261222.zip)。待小车现场烧录和实物验收。
