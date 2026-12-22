@@ -47,4 +47,19 @@ python3 build/hb/main.py build --product-name HIHOPE-HH-SLHSP104
 
 ### 实车验收
 
-尚未烧录。现场使用 USART2（PD5 TX、PD6 RX，115200 8N1）查看日志，核对 AHT20 温湿度、BME280 气压和温度读数，记录实际环境条件。若 I²C 通信失败，检查接线、供电、上拉与 BME280 实际地址（课件为 `0x76`）。
+#### 2026-12-22 烧录与联调记录
+
+- **烧录与串口**：核对本地 `AT32-I2C-Sensors-20261222.bin` SHA-256 为 `022627d3b733ecde84ea1d99ccf50104aa0075554151d022c2a554c4795df99a`，与校验文件一致。烧录并切回正常启动模式后，使用 USB 转 TTL 模块接底盘调试排针（`TX→RX`、`RX→TX`、`GND→GND`，`3V3` 与 SWD 悬空），在 Windows `COM5`（USART2，115200 8N1）正常收到周期性诊断日志（无 HardFault）。
+- **三次 10 秒抓取结果**（另有两次切换期间 0 字节）：
+
+| 轮次 | 字节数 | AHT20（I2C1 `0x38`） | BME280（I2C3 `0x76`） | 现场变化 |
+| --- | --- | --- | --- | --- |
+| 第 1 次 | 1528 B | `error=1`（`AHT20 sample failed`） | `error=1`（`BME280 sample failed`） | 初始连接 |
+| 第 2 次 | 1515 B | **`error=2`**（`AHT20 sample failed`） | `error=1`（`BME280 sample failed`） | 将线插紧后复测 |
+| 第 3 次 | 1523 B | `error=1`（`AHT20 sample failed`） | `error=1`（`BME280 sample failed`） | 未改接线再次复测 |
+
+- **错误码定位**（对照 [i2c_application.h](vendor/i2c_application.h) 与 [i2c_application.c](vendor/i2c_application.c)）：
+  - `error=1` = `I2C_ERR_STEP_1`：卡在发 START 前的 `I2C_BUSYF_FLAG`（总线忙/未上拉至高电平）超时。
+  - `error=2` = `I2C_ERR_STEP_2`：总线已释放，START 与地址已发出，但从机未返回 ACK。
+- **课件核对与现场状态**：已逐行核对课程文档 `07.AT32芯片外设驱动_车身传感器之温湿度数据采集.docx` 与 `11.AT32芯片外设驱动_车身传感器之气压数据采集.docx`，I2C1（`PB6/PB7`、`0x38`）、I2C3（`PA8/PC9`、`0x76`）、`GPIO_MODE_MUX` 开漏及传输函数调用完全一致。现场观察传感器块表面灯亮、内部灯不亮（小车开机且充电中）；`0x38` 随按紧线在 `error=1`/`2` 间切换，指向传感器子板排线接触、供电或上拉异常，与 USB 转 TTL 线无关。
+- **阻塞项与下一步**：待排查传感器子板排线/供电与外部上拉后复测 AHT20/BME280；可先烧录已核对校验值的 `AT32-ADC-Sensors-20261222.bin`（`340ef759...`）通过同一 `COM5` 验收任务六 ADC 组并辅助确认传感器子板供电。
