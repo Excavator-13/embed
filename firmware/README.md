@@ -1,6 +1,15 @@
-# AT32 板载 PC1 点灯
+# AT32 实验固件
 
-根据老师《实验2：氛围灯单灯控制》整理的源码。用补发的 `Template/vendor`、`Template/device` 和 OpenHarmony 4.1 mini 已构建 HelloWorld + PC1 合并固件。2026-12-08 已烧录并通过下载校验，启动串口输出和 PC1 闪灯待验收。见 [PC1 编译记录](PC1编译记录.md)、[Windows 交付包](artifacts/AT32-HelloWorld-PC1-20261201.zip)和[烧录记录](../交接.md#当前停在哪)。
+- 实验二任务二、三 [HelloWorld + PC1](PC1编译记录.md)，已烧录及实物验收。
+- 实验三任务五、六 [I²C 温湿度、气压](i2c_sensors/README.md)与[ADC 光照、可燃气体、PM2.5](adc_sensors/README.md)，完整固件已构建，待烧录及实物验收。见 [Windows 交付说明](传感器烧录说明.txt)和[本地交付包](artifacts/AT32-Sensors-20261222.zip)。
+- 实验三任务七 [GPS/北斗](gps_demo/README.md)，已烧录与启动验证，待实车定位。
+- 实验三任务八 [RTOS 调度](rtos_demo/README.md)，已烧录及串口验收。
+
+`artifacts/` 目录保存在各协作者本地，Git 中包含源码和构建记录。需要已构建的 BIN、ZIP 或完整日志时，可向持有产物的协作者获取。
+
+## AT32 板载 PC1 点灯
+
+根据老师《实验2：氛围灯单灯控制》整理的源码。用补发的 `Template/vendor`、`Template/device` 和 OpenHarmony 4.1 mini 已构建 HelloWorld + PC1 合并固件。2026-12-08 已烧录并通过下载校验，12 月 15 日通过 USART2 启动日志和板载 PC1 闪灯验收。见 [PC1 编译记录](PC1编译记录.md)、[Windows 交付包](artifacts/AT32-HelloWorld-PC1-20261201.zip)和[烧录记录](../交接.md#当前停在哪)。
 
 `led_demo/` 包含启动时的一次 `HelloWorld` 输出、GPIO 初始化、开灯/关灯、线程创建及 GN 构建片段。PC1 高电平点亮，低电平熄灭；线程约每 0.5 秒切换一次状态，并打印 `led on` / `led off`。延时按内核 tick 频率换算，不假定 `osDelay(500)` 一定是 500 毫秒。
 
@@ -18,4 +27,4 @@
 ./build.sh --product-name HIHOPE-HH-SLHSP104 --ccache --no-prebuilt-sdk
 ```
 
-烧录后还需要现场验证 PC1 LED，而非大灯或 RGB 灯。当前已有的大灯串口演示不能作为本固件成功运行的证据。
+重新烧录时，可按 2026-12-15 的验收流程核对 USART2 启动日志及板载 PC1 LED 闪烁。

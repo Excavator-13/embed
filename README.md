@@ -1,21 +1,23 @@
 # 智能小车实验
 
-本仓库保存实验脚本、操作说明和进度。原始课件位于本地 `实验2/` 与 `智能小车使用手册.pdf`，不纳入 Git；采集 CSV 和环境扫描结果也不纳入 Git。
+本仓库保存实验脚本、操作说明和进度。原始课件位于本地 `实验2/`、`实验3/` 与 `智能小车使用手册.pdf`。这些资料、采集 CSV、环境扫描结果及 `firmware/artifacts/` 下的编译产物均保存在本地。
 
 课程任务的状态、阻塞原因和结果见 [任务进度.md](任务进度.md)。新对话请先读 [交接.md](交接.md)，其中记录实车停点和操作注意事项。
 
 ## 连接小车
 
 ```sh
-ssh jetson@10.207.12.87
+ssh jetson@10.54.206.87
 ```
+
+这是 2026-12-15 用户提供的最新地址，尚待连接小车时验证。原地址 `10.207.12.87` 当日连接超时。
 
 2026-11-24 已修正小车 `~/.ssh/authorized_keys` 中原公钥的字符抄写错误，使用本机现有 Ed25519 密钥、禁用密码回退的实测登录成功。原文件已备份到小车 `~/.ssh/authorized_keys.before-fix-20261124-145957`。
 
 需要明确使用密码时执行下列命令；密码不写入脚本或仓库。
 
 ```sh
-ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive jetson@10.207.12.87
+ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive jetson@10.54.206.87
 ```
 
 ## 当前状态
@@ -27,8 +29,10 @@ ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-int
 - 脚本提供只读 `status` 和手动 `calibrate` 命令；编码器 CSV 会输出计数/秒，转速和轮缘里程列需传入每圈计数和轮径。
 - 通道 4 手动标定：1 圈为 3856 次，3 圈为 11540 次（3846.67 次/圈），两次每圈结果相差约 0.24%。采用三圈结果采集到 63 条手动转轮数据，速度幅值最高约 12.18 RPM。另补采 3 秒静止数据，12 条计数增量和 RPM 均为零。反向 −20、3 秒测试平均 −11.58 RPM，用户确认“转了，停了”，停止后约 2 秒计数不变。本次实验采用外径约 10 cm，已完成[单轮轮缘里程换算](实验实施说明.md#通道-4-轮缘里程换算)。电机控制、测速和里程换算已按功能验收。
 - 老师的点灯实验实际要求控制 AT32 板载 PC1 LED，与现有 RGB 串口演示不同。
-- 老师已补发 `Template/vendor` 和 `Template/device`，含 AT32 板级工程；部分独立原理图及传感器辅助文件仍待确认。AT32 按模板使用 `arm-none-eabi-gcc`，不是课件混入的 Hi3861/RISC-V 工具链。
-- HelloWorld + PC1 合并固件已于 2026-12-08 烧录并通过下载校验，启动串口输出和 PC1 闪灯待现场验收。见 [构建记录](firmware/PC1编译记录.md)及[烧录记录](交接.md#当前停在哪)。
+- 老师已补发 `Template/vendor` 和 `Template/device`，含 AT32 板级工程；部分独立原理图仍待确认。AT32 按模板使用 `arm-none-eabi-gcc`，不是课件混入的 Hi3861/RISC-V 工具链。
+- 2026-12-22 找回 Artery 官方 I²C 辅助库，实验三任务五、六已完成 [I²C 温湿度、气压](firmware/i2c_sensors/README.md) 与 [ADC 光照、可燃气体、PM2.5](firmware/adc_sensors/README.md) 固件完整构建，两份 BIN 和烧录操作说明见 [传感器交付包](firmware/artifacts/AT32-Sensors-20261222.zip)。待小车现场烧录和实物验收。
+- HelloWorld + PC1 合并固件已于 2026-12-08 烧录并通过下载校验，12 月 15 日串口日志及板载 PC1 闪灯均已验收。见 [构建记录](firmware/PC1编译记录.md)及[烧录记录](交接.md#当前停在哪)。
+- 实验三任务八调度固件已于 2026-12-15 烧录验收通过，任务七 GPS/北斗固件已烧录并确认启动，实车定位待验收。最后确认底盘运行的是任务七固件。见 [GPS 记录](firmware/gps_demo/README.md)及[调度记录](firmware/rtos_demo/README.md)。
 - 2026-11-24 小车重启后已正常中断自带控制应用 `Rosmaster-App/rosmaster/app.py`，释放串口供独立实验使用。下次重启可能再次自启，测试前重新检查，不沿用旧 PID。
 - 继续测试时底盘电压曾上报 9.1V，之后为 9.6V；用户确认尚未充分充电，所以未启动电机。预装控制 APP 的电压显示被写死为 12.3V，不能作为实测电压依据。
 - 后续用户确认拔掉充电器、四轮悬空，短时电机测试电压先后为 10.4V、10.3V。再测前已降至 10.1V，触发本次实验设定的 10.2V 启动下限，未再启动电机。该下限不代表厂家欠压阈值；手册说明充电器红灯表示充电、绿灯表示充满。
