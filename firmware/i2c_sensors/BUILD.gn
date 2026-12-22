@@ -1,0 +1,16 @@
+static_library("i2c_sensors") {
+  sources = [
+    "main.c",
+    "sensor_values.c",
+    "vendor/i2c_application.c",
+  ]
+
+  cflags = [ "-fno-builtin-printf" ]
+
+  include_dirs = [
+    "vendor",
+    "//commonlibrary/utils_lite/include",
+    "//kernel/liteos_m/kal/cmsis",
+    "//device/soc/artery/at32f4xx/libraries/drivers/inc",
+  ]
+}

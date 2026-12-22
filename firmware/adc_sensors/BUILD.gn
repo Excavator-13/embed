@@ -1,0 +1,14 @@
+static_library("adc_sensors") {
+  sources = [
+    "adc_sensors.c",
+    "main.c",
+  ]
+
+  cflags = [ "-fno-builtin-printf" ]
+
+  include_dirs = [
+    "//commonlibrary/utils_lite/include",
+    "//kernel/liteos_m/kal/cmsis",
+    "//device/soc/artery/at32f4xx/libraries/drivers/inc",
+  ]
+}

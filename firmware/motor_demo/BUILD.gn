@@ -1,0 +1,16 @@
+static_library("motor_demo") {
+  sources = [
+    "encoder.c",
+    "main.c",
+    "motor.c",
+    "motor_logic.c",
+  ]
+
+  cflags = [ "-fno-builtin-printf" ]
+
+  include_dirs = [
+    "//commonlibrary/utils_lite/include",
+    "//kernel/liteos_m/kal/cmsis",
+    "//device/soc/artery/at32f4xx/libraries/drivers/inc",
+  ]
+}
