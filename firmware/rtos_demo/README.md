@@ -14,4 +14,27 @@ python3 build/hb/main.py build --product-name HIHOPE-HH-SLHSP104
 
 ## 串口验收
 
-在 AT32 的 USART2 调试串口使用 115200、8N1，复位后抓取启动日志。检查 `RTOS delay` 的两次实测 tick 均达到请求值，并核对线程创建、信号量唤醒及 `RTOS queue busy=-3 acquired=0 counter=2`。最后应输出 `RTOS PASS`。当前已验证构建与链接，板上运行待验收。
+在 AT32 的 USART2 调试串口使用 115200、8N1，复位后抓取启动日志。检查 `RTOS delay` 的两次实测 tick 均达到请求值，并核对线程创建、信号量唤醒及 `RTOS queue busy=-3 acquired=0 counter=2`。最后应输出 `RTOS PASS`。已完成板上串口验收。
+
+### 2026-12-15 实板验收结果
+
+- **固件校验与烧录**：确认 `HIHOPE-HH-SLHSP104.bin`（158236 字节）SHA-256 为 `943f57ba5fcbb922f36aa673d458c4ccbcb285c0d91a1bb20489b87c2f234f25`，与构建记录一致；在 Windows 使用 `Artery ISP Multi-Port Programmer_ V2.0.27`（`COM5`，识别为 `AT32F403AVGT7_1024K`，起始地址 `0x08000000`）完成烧录。
+- **运行与接线**：`BOOT1` 拨回 `GND`，拔掉底盘控制 USB 线后断电重启；USB 转 TTL 接主板 USART2（`RXD ↔ TX`、`TXD ↔ RX`、`GND ↔ GND`，不接 `VCC`），在 Windows `COM5`（115200 8N1）捕捉到 283 字节完整启动日志：
+
+```text
+entering kernel init...
+hilog will init.
+
+hievent will init.
+
+hievent init success.
+Entering scheduler
+hiview init success.
+RTOS delay relative=100 absolute=100 requested=100 ticks
+RTOS thread created
+RTOS semaphore woke worker
+RTOS queue busy=-3 acquired=0 counter=2
+RTOS PASS
+```
+
+- **结论**：相对延时与绝对延时均为 `100` ticks，线程创建、信号量唤醒、互斥锁争用（`busy=-3` 为 `osErrorResource`）、释放后重获（`acquired=0` 为 `osOK`）及共享计数（`counter=2`）全部符合预期，最终输出 `RTOS PASS`，零报错且无栈溢出告警。
