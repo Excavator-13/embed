@@ -1,8 +1,18 @@
 #ifndef ADC_SENSORS_H
 #define ADC_SENSORS_H
 
-#include <stdbool.h>
 #include <stdint.h>
+
+typedef enum {
+    ADC_SENSORS_OK,
+    ADC_SENSORS_DWT_UNAVAILABLE,
+    ADC_SENSORS_DWT_STOPPED,
+    ADC_SENSORS_CALIBRATION_INIT_TIMEOUT,
+    ADC_SENSORS_CALIBRATION_TIMEOUT,
+    ADC_SENSORS_LIGHT_TIMEOUT,
+    ADC_SENSORS_GAS_TIMEOUT,
+    ADC_SENSORS_DUST_TIMEOUT,
+} AdcSensorStatus;
 
 typedef struct {
     uint16_t light;
@@ -11,7 +21,7 @@ typedef struct {
 } AdcSensorSample;
 
 /* ADC2 is owned by this demo. Call read from a single sampling thread. */
-bool adc_sensors_init(void);
-bool adc_sensors_read(AdcSensorSample *sample);
+AdcSensorStatus adc_sensors_init(void);
+AdcSensorStatus adc_sensors_read(AdcSensorSample *sample);
 
 #endif

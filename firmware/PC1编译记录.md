@@ -1,6 +1,6 @@
 # PC1 点灯编译记录
 
-日期：2026-12-01。目标：AT32F403A / Cortex-M4，PC1 高电平点亮。未烧录，未做实物验收。
+目标为 AT32F403A / Cortex-M4，PC1 高电平点亮。12 月 1 日构建，12 月 8 日烧录，12 月 15 日完成串口和板载 LED 验收。
 
 ## 已验证的结果
 
@@ -37,7 +37,7 @@
 - `HIHOPE-HH-SLHSP104`：ARM ELF32 可执行文件，ARMv7E-M / Thumb-2，入口 `0x080110bd`。SHA-256：`0c13cbf3e0d325b24431a82759fbfc03fadd32e6be934e784fd7b51bfcb85a7f`。
 - `HIHOPE-HH-SLHSP104.bin`：155768 字节；文件开头的初始栈指针 `0x20018000`、复位向量 `0x080110bd` 与链接配置及 ELF 入口一致。SHA-256：`1ed24e1711126708b67adfee8f11759eb693b5151ba261c5cd09a548a1f053c8`。
 - `HIHOPE-HH-SLHSP104.map`：向量表位于 `0x08000000`，`Reset_Handler` 位于 `0x080110bc`；确认 `bsp_led_init`、`bsp_led_on`、`bsp_led_off`、`LedTask` 和 `MainEntry` 均已链接。
-- `pc1-build-attempt.log`：成功的增量构建日志。这些是离线验证结果，烧录及实物闪灯仍未验证。
+- `pc1-build-attempt.log`：成功的增量构建日志。单点灯版本只做了离线验证，合并版实测见下文。
 
 ## HelloWorld + PC1 合并版交付
 
@@ -46,4 +46,10 @@
 - 本机执行 `python3 build/hb/main.py build --product-name HIHOPE-HH-SLHSP104` 成功；原始日志、ELF、链接映射和 BIN 保存于 `firmware/artifacts/hello-pc1-20261201/`。早期 `pc1-20261201/` 是单点灯记录，不用于本次交付。
 - 155792 字节的合并 BIN 含 `HelloWorld`、`led on` 和 `led off`；链接映射确认 `MainEntry`、`LedTask` 和三个 `bsp_led_*` 函数保留。ARMv7E-M / Thumb-2 ELF 入口 `0x080110c5` 与 BIN 复位向量一致，向量表位于 `0x08000000`。
 - BIN 的 SHA-256：`0a1820f603a5367118355cdb0c0ce60039f297e321cc5513e3b23e01c7b3b954`。
-- 只将 [AT32-HelloWorld-PC1-20261201.zip](artifacts/AT32-HelloWorld-PC1-20261201.zip) 交给 Windows 操作者。包内是一个 BIN、`README.txt`（[说明原稿](烧录交付说明.txt)）和 `SHA256SUMS.txt`。未连接小车，未执行烧录或实物验收。
+- [AT32-HelloWorld-PC1-20261201.zip](artifacts/AT32-HelloWorld-PC1-20261201.zip) 包含一个 BIN、`README.txt`（[说明原稿](烧录交付说明.txt)）和 `SHA256SUMS.txt`。
+
+## 合并版烧录与实物验收
+
+- 2026-12-08 使用 Windows `Artery ISP Programmer_V2.0.27` 从 `COM5` 烧录合并版，`Verify after download` 成功，原底盘控制程序被覆盖。将 `BOOT1` 拨回 `GND` 后，拔掉会倒灌供电的 USB 线，待灯熄灭再上电。
+- 12 月 15 日，原烧录用 USB 线监听 3 秒为 `BYTES=0`。USB 转 TTL 接 USART2（PD5 TX、PD6 RX、共地、不接 VCC），`COM5` 以 115200 8N1 监听 25 秒收到 3332 字节，包含系统启动、`HelloWorld` 和每 0.5 秒交替的 `led on` / `led off`。现场确认板载 PC1 LED 闪烁。
+- 日志出现 `[ERR][LED_Task]CURRENT task ID: LED_Task:5 stack overflow!`，线程栈为 1024 B，调用 `printf` 后触发告警，现场运行未中断。

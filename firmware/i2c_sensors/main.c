@@ -16,44 +16,158 @@ static i2c_handle_type aht20_bus = { .i2cx = I2C1 };
 static i2c_handle_type bme280_bus = { .i2cx = I2C3 };
 static Bme280Calibration bme280_calibration;
 
+typedef struct {
+    gpio_type *scl_port;
+    gpio_type *sda_port;
+    uint16_t scl_pin;
+    uint16_t sda_pin;
+    unsigned int number;
+} BusPins;
+
+static const BusPins i2c1_pins = {GPIOB, GPIOB, GPIO_PINS_6, GPIO_PINS_7, 1U};
+static const BusPins i2c3_pins = {GPIOA, GPIOC, GPIO_PINS_8, GPIO_PINS_9, 3U};
+
+static const BusPins *bus_pins(const i2c_handle_type *bus)
+{
+    return bus->i2cx == I2C1 ? &i2c1_pins : &i2c3_pins;
+}
+
+static void log_bus(const i2c_handle_type *bus, const char *phase)
+{
+    const BusPins *pins = bus_pins(bus);
+    flag_status scl = gpio_input_data_bit_read(pins->scl_port, pins->scl_pin);
+    flag_status sda = gpio_input_data_bit_read(pins->sda_port, pins->sda_pin);
+    printf("I2C%u lines phase=%s scl=%u sda=%u busy=%u\r\n", pins->number, phase,
+           (unsigned int)(scl != RESET), (unsigned int)(sda != RESET),
+           (unsigned int)(i2c_flag_get(bus->i2cx, I2C_BUSYF_FLAG) != RESET));
+}
+
+static void log_transfer_error(const i2c_handle_type *bus, const char *operation,
+                               uint16_t address, i2c_status_type status)
+{
+    const char *stage = "transfer";
+    if (status == I2C_ERR_STEP_1) {
+        stage = "bus_busy_timeout";
+    } else if (status == I2C_ERR_STEP_2) {
+        if (bus->error_code == I2C_ERR_START) {
+            stage = "start_timeout";
+        } else if (bus->error_code == I2C_ERR_ADDR && bus->address_wait_error == I2C_ERR_ACKFAIL) {
+            stage = "address_nack";
+        } else if (bus->error_code == I2C_ERR_ADDR && bus->address_wait_error == I2C_ERR_TIMEOUT) {
+            stage = "address_timeout";
+        } else {
+            stage = "address";
+        }
+    }
+    log_bus(bus, "after_error");
+    printf("I2C %s addr=0x%02x error=%d detail=%d stage=%s\r\n", operation,
+           (unsigned int)(address >> 1), (int)status, (int)bus->error_code, stage);
+}
+
 static void delay_ms_rounded(uint32_t ms)
 {
     uint32_t ticks = (uint32_t)(((uint64_t)ms * osKernelGetTickFreq() + 999U) / 1000U) + 1U;
     (void)osDelay(ticks);
 }
 
-/* Override Artery's weak board hook. Course schematic: I2C1 PB6/PB7,
-   I2C3 PA8/PC9. Both buses run in standard mode. */
-void i2c_lowlevel_init(i2c_handle_type *bus)
+static void configure_bus_pins(const BusPins *pins, gpio_mode_type mode)
 {
     gpio_init_type pin;
     gpio_default_para_init(&pin);
     pin.gpio_out_type = GPIO_OUTPUT_OPEN_DRAIN;
     pin.gpio_pull = GPIO_PULL_UP;
-    pin.gpio_mode = GPIO_MODE_MUX;
+    pin.gpio_mode = mode;
     pin.gpio_drive_strength = GPIO_DRIVE_STRENGTH_MODERATE;
+    pin.gpio_pins = pins->scl_pin;
+    gpio_init(pins->scl_port, &pin);
+    pin.gpio_pins = pins->sda_pin;
+    gpio_init(pins->sda_port, &pin);
+}
+
+/* Override Artery's weak board hook. Both buses run in standard mode. */
+void i2c_lowlevel_init(i2c_handle_type *bus)
+{
     crm_periph_clock_enable(CRM_IOMUX_PERIPH_CLOCK, AT_TRUE);
     if (bus->i2cx == I2C1) {
         crm_periph_clock_enable(CRM_GPIOB_PERIPH_CLOCK, AT_TRUE);
-        pin.gpio_pins = GPIO_PINS_6 | GPIO_PINS_7;
-        gpio_init(GPIOB, &pin);
     } else {
         crm_periph_clock_enable(CRM_GPIOA_PERIPH_CLOCK, AT_TRUE);
         crm_periph_clock_enable(CRM_GPIOC_PERIPH_CLOCK, AT_TRUE);
-        pin.gpio_pins = GPIO_PINS_8;
-        gpio_init(GPIOA, &pin);
-        pin.gpio_pins = GPIO_PINS_9;
-        gpio_init(GPIOC, &pin);
     }
+    configure_bus_pins(bus_pins(bus), GPIO_MODE_MUX);
     i2c_init(bus->i2cx, I2C_FSMODE_DUTY_2_1, 100000U);
     i2c_own_address1_set(bus->i2cx, I2C_ADDRESS_MODE_7BIT, 0U);
+}
+
+static void recover_bus(i2c_handle_type *bus, const BusPins *pins)
+{
+    i2c_enable(bus->i2cx, AT_FALSE);
+    /* A high latch releases an open-drain output. Never drive either wire high. */
+    gpio_bits_set(pins->scl_port, pins->scl_pin);
+    gpio_bits_set(pins->sda_port, pins->sda_pin);
+    configure_bus_pins(pins, GPIO_MODE_OUTPUT);
+
+    unsigned int pulses = 0U;
+    while (pulses < 9U && gpio_input_data_bit_read(pins->sda_port, pins->sda_pin) == RESET &&
+           gpio_input_data_bit_read(pins->scl_port, pins->scl_pin) != RESET) {
+        gpio_bits_reset(pins->scl_port, pins->scl_pin);
+        delay_ms_rounded(1U);
+        gpio_bits_set(pins->scl_port, pins->scl_pin);
+        delay_ms_rounded(1U);
+        ++pulses;
+    }
+    if (gpio_input_data_bit_read(pins->scl_port, pins->scl_pin) != RESET &&
+        gpio_input_data_bit_read(pins->sda_port, pins->sda_pin) != RESET) {
+        /* Form a STOP once both lines can be released. */
+        gpio_bits_reset(pins->scl_port, pins->scl_pin);
+        gpio_bits_reset(pins->sda_port, pins->sda_pin);
+        delay_ms_rounded(1U);
+        gpio_bits_set(pins->scl_port, pins->scl_pin);
+        delay_ms_rounded(1U);
+        gpio_bits_set(pins->sda_port, pins->sda_pin);
+        delay_ms_rounded(1U);
+    }
+    i2c_config(bus);
+    printf("I2C%u recovery clock_attempts=%u\r\n", pins->number, pulses);
+    log_bus(bus, "after_recovery");
+}
+
+static void scan_bus(i2c_handle_type *bus)
+{
+    const BusPins *pins = bus_pins(bus);
+    log_bus(bus, "before_scan");
+    if (gpio_input_data_bit_read(pins->scl_port, pins->scl_pin) != RESET &&
+        gpio_input_data_bit_read(pins->sda_port, pins->sda_pin) == RESET) {
+        recover_bus(bus, pins);
+    }
+    if (gpio_input_data_bit_read(pins->scl_port, pins->scl_pin) == RESET ||
+        gpio_input_data_bit_read(pins->sda_port, pins->sda_pin) == RESET ||
+        i2c_flag_get(bus->i2cx, I2C_BUSYF_FLAG) != RESET) {
+        printf("I2C%u scan skipped: bus_not_idle\r\n", pins->number);
+        return;
+    }
+
+    unsigned int found = 0U;
+    for (unsigned int address = 0x03U; address <= 0x77U; ++address) {
+        uint16_t wire_address = (uint16_t)(address << 1);
+        i2c_status_type status = i2c_probe_address(bus, wire_address, I2C_POLL_LIMIT);
+        if (status == I2C_OK) {
+            ++found;
+            printf("I2C%u scan ack addr=0x%02x\r\n", pins->number, address);
+        } else if (status != I2C_ERR_STEP_2 || bus->error_code != I2C_ERR_ADDR ||
+                   bus->address_wait_error != I2C_ERR_ACKFAIL) {
+            log_transfer_error(bus, "scan_aborted", wire_address, status);
+            return;
+        }
+    }
+    printf("I2C%u scan complete found=%u\r\n", pins->number, found);
 }
 
 static bool write_bytes(i2c_handle_type *bus, uint16_t address, uint8_t *data, uint16_t size)
 {
     i2c_status_type status = i2c_master_transmit(bus, address, data, size, I2C_POLL_LIMIT);
     if (status != I2C_OK) {
-        printf("I2C write addr=0x%02x error=%d\r\n", (unsigned int)(address >> 1), (int)status);
+        log_transfer_error(bus, "write", address, status);
         return false;
     }
     return true;
@@ -63,7 +177,7 @@ static bool read_bytes(i2c_handle_type *bus, uint16_t address, uint8_t *data, ui
 {
     i2c_status_type status = i2c_master_receive(bus, address, data, size, I2C_POLL_LIMIT);
     if (status != I2C_OK) {
-        printf("I2C read addr=0x%02x error=%d\r\n", (unsigned int)(address >> 1), (int)status);
+        log_transfer_error(bus, "read", address, status);
         return false;
     }
     return true;
@@ -80,6 +194,7 @@ static bool aht20_init(void)
 {
     i2c_config(&aht20_bus);
     delay_ms_rounded(100U);
+    log_bus(&aht20_bus, "before_transfer");
     uint8_t status;
     if (!aht20_status(&status)) {
         return false;
@@ -140,8 +255,16 @@ static bool bme280_write(uint8_t reg, uint8_t value)
 static bool bme280_init(void)
 {
     i2c_config(&bme280_bus);
+    log_bus(&bme280_bus, "before_transfer");
     uint8_t id;
-    if (!bme280_read(0xd0U, &id, 1) || id != 0x60U || !bme280_write(0xe0U, 0xb6U)) {
+    if (!bme280_read(0xd0U, &id, 1)) {
+        return false;
+    }
+    if (id != 0x60U) {
+        printf("BME280 chip_id=0x%02x expected=0x60\r\n", (unsigned int)id);
+        return false;
+    }
+    if (!bme280_write(0xe0U, 0xb6U)) {
         return false;
     }
     delay_ms_rounded(10U);
@@ -174,6 +297,11 @@ static void sensor_task(void *argument)
     crm_periph_clock_enable(CRM_I2C1_PERIPH_CLOCK, AT_TRUE);
     crm_periph_clock_enable(CRM_I2C3_PERIPH_CLOCK, AT_TRUE);
     printf("AHT20 I2C1 0x38; BME280 I2C3 0x76\r\n");
+    i2c_config(&aht20_bus);
+    i2c_config(&bme280_bus);
+    delay_ms_rounded(100U);
+    scan_bus(&aht20_bus);
+    scan_bus(&bme280_bus);
     bool aht_ready = false;
     bool bme_ready = false;
     for (;;) {
