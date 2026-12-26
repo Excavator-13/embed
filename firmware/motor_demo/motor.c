@@ -19,7 +19,7 @@ static const MotorPins motors[MOTOR_COUNT] = {
     {TMR9, GPIOE, GPIO_PINS_5, GPIO_PINS_6, TMR_SELECT_CHANNEL_1, TMR_SELECT_CHANNEL_2, false},
 };
 
-static volatile bool running;
+static volatile MotorState state = MOTOR_STOP_COMMAND;
 static bool initialized;
 static uint32_t timeout_prescaler;
 
@@ -94,7 +94,7 @@ bool motor_init(void)
     crm_clocks_freq_get(&clocks);
     uint32_t apb1_timer_hz = timer_clock(clocks.apb1_freq, clocks.ahb_freq);
     uint32_t apb2_timer_hz = timer_clock(clocks.apb2_freq, clocks.ahb_freq);
-    const uint32_t pwm_counter_hz = MOTOR_PWM_PERIOD * 15000U;
+    const uint32_t pwm_counter_hz = MOTOR_PWM_PERIOD * MOTOR_PWM_HZ;
     if (apb1_timer_hz == 0U || apb2_timer_hz == 0U ||
         apb1_timer_hz % pwm_counter_hz != 0U || apb2_timer_hz % pwm_counter_hz != 0U ||
         apb1_timer_hz % 10000U != 0U || apb1_timer_hz / 10000U > 65536U) {
@@ -131,7 +131,7 @@ bool motor_run(uint8_t wheel, int16_t pwm, uint32_t duration_ms)
     }
     uint32_t mask = __get_PRIMASK();
     __disable_irq();
-    if (running) {
+    if (state == MOTOR_RUNNING) {
         __set_PRIMASK(mask);
         return false;
     }
@@ -148,7 +148,7 @@ bool motor_run(uint8_t wheel, int16_t pwm, uint32_t duration_ms)
     tmr_flag_clear(TMR6, TMR_OVF_FLAG);
     NVIC_ClearPendingIRQ(TMR6_GLOBAL_IRQn);
     tmr_interrupt_enable(TMR6, TMR_OVF_INT, AT_TRUE);
-    running = true;
+    state = MOTOR_RUNNING;
     tmr_counter_enable(TMR6, AT_TRUE);
     tmr_channel_value_set(motor->timer, channel, compare);
     /* Only connect the selected input to PWM. The other stays at GPIO low. */
@@ -157,7 +157,7 @@ bool motor_run(uint8_t wheel, int16_t pwm, uint32_t duration_ms)
     return true;
 }
 
-void motor_stop(void)
+MotorState motor_stop(MotorState reason)
 {
     uint32_t mask = __get_PRIMASK();
     __disable_irq();
@@ -166,18 +166,22 @@ void motor_stop(void)
     tmr_flag_clear(TMR6, TMR_OVF_FLAG);
     NVIC_ClearPendingIRQ(TMR6_GLOBAL_IRQn);
     stop_outputs();
-    running = false;
+    if (state == MOTOR_RUNNING) {
+        state = reason;
+    }
+    MotorState stopped = state;
     __set_PRIMASK(mask);
+    return stopped;
 }
 
-bool motor_is_running(void)
+MotorState motor_state(void)
 {
-    return running;
+    return state;
 }
 
 void TMR6_GLOBAL_IRQHandler(void)
 {
     if (tmr_flag_get(TMR6, TMR_OVF_FLAG) != RESET) {
-        motor_stop();
+        (void)motor_stop(MOTOR_STOP_TMR6);
     }
 }

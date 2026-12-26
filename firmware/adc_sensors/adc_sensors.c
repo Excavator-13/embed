@@ -1,5 +1,7 @@
 #include "adc_sensors.h"
 
+#include <stdbool.h>
+
 #include "at32f403a_407.h"
 
 static uint32_t cycles_per_us;
@@ -56,12 +58,12 @@ static bool read_dust(uint16_t *value)
     return ready;
 }
 
-bool adc_sensors_init(void)
+AdcSensorStatus adc_sensors_init(void)
 {
     /* Use the Cortex-M4 cycle counter without changing the kernel's SysTick. */
     cycles_per_us = system_core_clock / 1000000U;
     if (cycles_per_us == 0U || (DWT->CTRL & DWT_CTRL_NOCYCCNT_Msk) != 0U) {
-        return false;
+        return ADC_SENSORS_DWT_UNAVAILABLE;
     }
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
@@ -69,7 +71,7 @@ bool adc_sensors_init(void)
     __NOP();
     __NOP();
     if (DWT->CYCCNT == start) {
-        return false;
+        return ADC_SENSORS_DWT_STOPPED;
     }
 
     crm_periph_clock_enable(CRM_GPIOA_PERIPH_CLOCK, AT_TRUE);
@@ -113,27 +115,31 @@ bool adc_sensors_init(void)
     start = DWT->CYCCNT;
     while (adc_calibration_init_status_get(ADC2) != RESET) {
         if (!before_deadline(start, 10000U)) {
-            return false;
+            return ADC_SENSORS_CALIBRATION_INIT_TIMEOUT;
         }
     }
     adc_calibration_start(ADC2);
     start = DWT->CYCCNT;
     while (adc_calibration_status_get(ADC2) != RESET) {
         if (!before_deadline(start, 10000U)) {
-            return false;
+            return ADC_SENSORS_CALIBRATION_TIMEOUT;
         }
     }
-    return true;
+    return ADC_SENSORS_OK;
 }
 
-bool adc_sensors_read(AdcSensorSample *sample)
+AdcSensorStatus adc_sensors_read(AdcSensorSample *sample)
 {
     AdcSensorSample result;
-    if (!read_channel(ADC_CHANNEL_5, &result.light) ||
-        !read_channel(ADC_CHANNEL_4, &result.gas) ||
-        !read_dust(&result.dust)) {
-        return false;
+    if (!read_channel(ADC_CHANNEL_5, &result.light)) {
+        return ADC_SENSORS_LIGHT_TIMEOUT;
+    }
+    if (!read_channel(ADC_CHANNEL_4, &result.gas)) {
+        return ADC_SENSORS_GAS_TIMEOUT;
+    }
+    if (!read_dust(&result.dust)) {
+        return ADC_SENSORS_DUST_TIMEOUT;
     }
     *sample = result;
-    return true;
+    return ADC_SENSORS_OK;
 }

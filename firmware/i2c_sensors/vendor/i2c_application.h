@@ -120,6 +120,7 @@ typedef struct
   __IO uint32_t                          timeout;                 /*!< i2c wait time                   */  
   __IO uint32_t                          status;                  /*!< i2c communication status        */
   __IO i2c_status_type                   error_code;              /*!< i2c error code                  */
+  i2c_status_type                        address_wait_error;      /*!< cause before I2C_ERR_ADDR        */
   dma_channel_type                       *dma_tx_channel;         /*!< dma transmit channel            */
   dma_channel_type                       *dma_rx_channel;         /*!< dma receive channel             */
   dma_init_type                          dma_init_struct;         /*!< dma init parameters             */
@@ -134,6 +135,8 @@ typedef struct
   */
 
 void            i2c_config                (i2c_handle_type* hi2c);
+/* Probe a shifted 7-bit address without sending a payload. */
+i2c_status_type i2c_probe_address(i2c_handle_type* hi2c, uint16_t address, uint32_t timeout);
 void            i2c_lowlevel_init         (i2c_handle_type* hi2c);
 void            i2c_reset_ctrl2_register  (i2c_handle_type* hi2c);
 i2c_status_type i2c_wait_end              (i2c_handle_type* hi2c, uint32_t timeout);

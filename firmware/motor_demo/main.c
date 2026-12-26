@@ -72,7 +72,7 @@ static void serial_write(const char *line)
         uint32_t remaining = 100000U;
         while (usart_flag_get(USART1, USART_TDBE_FLAG) == RESET) {
             if (remaining-- == 0U) {
-                motor_stop();
+                (void)motor_stop(MOTOR_STOP_TX_TIMEOUT);
                 return;
             }
         }
@@ -126,6 +126,11 @@ static void motor_task(void *argument)
     serial_init();
     serial_write("MOTOR READY: run <wheel> <pwm> <ms> | stop | status | cal <wheel> <counts> <turns>\r\n");
     serial_write("All outputs stopped. Calibrate each wheel for this firmware.\r\n");
+    char config[96];
+    (void)snprintf(config, sizeof(config), "MOTOR CONFIG pwm_target_hz=%lu period_counts=%lu limit_pct=%lu max_ms=%lu\r\n",
+                   (unsigned long)MOTOR_PWM_HZ, (unsigned long)MOTOR_PWM_PERIOD,
+                   (unsigned long)MOTOR_RUN_LIMIT, (unsigned long)MOTOR_MAX_DURATION_MS);
+    serial_write(config);
 
     uint32_t tick_hz = osKernelGetTickFreq();
     uint32_t period = tick_hz / 2U;
@@ -143,10 +148,22 @@ static void motor_task(void *argument)
 
     for (;;) {
         uint32_t now = osKernelGetTickCount();
-        if (run_ticks != 0U && (!motor_is_running() || now - run_start >= run_ticks)) {
-            motor_stop();
+        if (run_ticks != 0U && (motor_state() != MOTOR_RUNNING || now - run_start >= run_ticks)) {
+            MotorState stopped = motor_stop(MOTOR_STOP_SOFTWARE_TIMEOUT);
             run_ticks = 0U;
-            serial_write("MOTOR STOPPED (timed)\r\n");
+            switch (stopped) {
+                case MOTOR_STOP_TMR6:
+                    serial_write("MOTOR STOPPED (timed) source=tmr6\r\n");
+                    break;
+                case MOTOR_STOP_SOFTWARE_TIMEOUT:
+                    serial_write("MOTOR STOPPED (timed) source=software_timeout\r\n");
+                    break;
+                case MOTOR_STOP_TX_TIMEOUT:
+                    serial_write("MOTOR STOPPED (tx_timeout)\r\n");
+                    break;
+                default:
+                    break;
+            }
         }
 
         uint32_t mask = __get_PRIMASK();
@@ -165,7 +182,7 @@ static void motor_task(void *argument)
         __set_PRIMASK(mask);
 
         if (lost) {
-            motor_stop();
+            (void)motor_stop(MOTOR_STOP_RX_ERROR);
             run_ticks = 0U;
             length = 0;
             discard = true;
@@ -179,13 +196,13 @@ static void motor_task(void *argument)
                 if (!motor_parse_command(line, &command)) {
                     serial_write("Invalid command\r\n");
                 } else if (command.type == MOTOR_COMMAND_STOP) {
-                    motor_stop();
+                    (void)motor_stop(MOTOR_STOP_COMMAND);
                     run_ticks = 0;
                     serial_write("MOTOR STOPPED (command)\r\n");
                 } else if (command.type == MOTOR_COMMAND_STATUS) {
-                    serial_write(motor_is_running() ? "MOTOR RUNNING\r\n" : "MOTOR STOPPED\r\n");
+                    serial_write(motor_state() == MOTOR_RUNNING ? "MOTOR RUNNING\r\n" : "MOTOR STOPPED\r\n");
                     report_requested = true;
-                } else if (motor_is_running()) {
+                } else if (motor_state() == MOTOR_RUNNING) {
                     serial_write("Motor busy; wait for stop\r\n");
                 } else if (command.type == MOTOR_COMMAND_CALIBRATE) {
                     calibration[command.wheel] = (MotorCalibration){command.counts, command.turns};

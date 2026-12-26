@@ -311,6 +311,7 @@ i2c_status_type i2c_master_write_addr(i2c_handle_type *hi2c, uint16_t address, u
   /* wait for the addr7 falg to be set */
   if(i2c_wait_flag(hi2c, I2C_ADDR7F_FLAG, RESET, I2C_EVENT_CHECK_ACKFAIL, timeout) != I2C_OK)
   {
+    hi2c->address_wait_error = hi2c->error_code;
     hi2c->error_code = I2C_ERR_ADDR;
     
     return I2C_ERR_ADDR;
@@ -366,6 +367,7 @@ i2c_status_type i2c_master_read_addr(i2c_handle_type *hi2c, uint16_t address, ui
     /* wait for the addr7 falg to be set */
     if(i2c_wait_flag(hi2c, I2C_ADDR7F_FLAG, RESET, I2C_EVENT_CHECK_ACKFAIL, timeout) != I2C_OK)
     {
+      hi2c->address_wait_error = hi2c->error_code;
       hi2c->error_code = I2C_ERR_ADDR;
       
       return I2C_ERR_ADDR;
@@ -392,11 +394,32 @@ i2c_status_type i2c_master_read_addr(i2c_handle_type *hi2c, uint16_t address, ui
   /* wait for the addr7 falg to be set */
   if(i2c_wait_flag(hi2c, I2C_ADDR7F_FLAG, RESET, I2C_EVENT_CHECK_ACKFAIL, timeout) != I2C_OK)
   {
+    hi2c->address_wait_error = hi2c->error_code;
     hi2c->error_code = I2C_ERR_ADDR;
     
     return I2C_ERR_ADDR;
   }
 
+  return I2C_OK;
+}
+
+/* Address-only probe using the same timeout and address handling as transfers. */
+i2c_status_type i2c_probe_address(i2c_handle_type* hi2c, uint16_t address, uint32_t timeout)
+{
+  hi2c->error_code = I2C_OK;
+  if(i2c_wait_flag(hi2c, I2C_BUSYF_FLAG, SET, I2C_EVENT_CHECK_NONE, timeout) != I2C_OK)
+  {
+    return I2C_ERR_STEP_1;
+  }
+
+  if(i2c_master_write_addr(hi2c, address, timeout) != I2C_OK)
+  {
+    i2c_stop_generate(hi2c->i2cx);
+    return I2C_ERR_STEP_2;
+  }
+
+  i2c_addr_flag_clear(hi2c);
+  i2c_stop_generate(hi2c->i2cx);
   return I2C_OK;
 }
 

@@ -18,6 +18,9 @@ static volatile uint8_t rx_buffer[RX_CAPACITY];
 static volatile uint32_t rx_read;
 static volatile uint32_t rx_write;
 static volatile bool rx_lost;
+static volatile uint32_t rx_bytes;
+static volatile uint32_t rx_errors;
+static volatile uint32_t rx_overflows;
 
 void UART7_IRQHandler(void);
 
@@ -30,8 +33,15 @@ void UART7_IRQHandler(void)
 
     /* Reading status then data clears the UART receive and error flags. */
     uint8_t byte = (uint8_t)usart_data_receive(UART7);
+    if ((status & USART_RDBF_FLAG) != 0U) {
+        ++rx_bytes;
+    }
     uint32_t next = (rx_write + 1U) % RX_CAPACITY;
-    if ((status & RX_ERRORS) != 0U || next == rx_read) {
+    if ((status & RX_ERRORS) != 0U) {
+        ++rx_errors;
+        rx_lost = true;
+    } else if (!rx_lost && next == rx_read) {
+        ++rx_overflows;
         rx_lost = true;
     }
     if (!rx_lost) {
@@ -62,17 +72,9 @@ static void uart7_start(void)
     usart_enable(UART7, AT_TRUE);
 }
 
-static void log_fix(const GnssRmcFix *fix)
+static void write_log(const char *line, int length, size_t capacity)
 {
-    char line[80];
-    double latitude = fix->latitude;
-    double longitude = fix->longitude;
-    unsigned long lat = (unsigned long)((latitude < 0 ? -latitude : latitude) * 1000000.0 + 0.5);
-    unsigned long lon = (unsigned long)((longitude < 0 ? -longitude : longitude) * 1000000.0 + 0.5);
-    int length = snprintf(line, sizeof(line), "GNSS UTC=%s lat=%s%lu.%06lu lon=%s%lu.%06lu\r\n",
-                          fix->utc, latitude < 0 ? "-" : "", lat / 1000000UL, lat % 1000000UL,
-                          longitude < 0 ? "-" : "", lon / 1000000UL, lon % 1000000UL);
-    if (length < 0 || (size_t)length >= sizeof(line)) {
+    if (length < 0 || (size_t)length >= capacity) {
         return;
     }
 
@@ -89,6 +91,37 @@ static void log_fix(const GnssRmcFix *fix)
     }
 }
 
+static void log_fix(const GnssRmcFix *fix)
+{
+    char line[80];
+    double latitude = fix->latitude;
+    double longitude = fix->longitude;
+    unsigned long lat = (unsigned long)((latitude < 0 ? -latitude : latitude) * 1000000.0 + 0.5);
+    unsigned long lon = (unsigned long)((longitude < 0 ? -longitude : longitude) * 1000000.0 + 0.5);
+    int length = snprintf(line, sizeof(line), "GNSS UTC=%s lat=%s%lu.%06lu lon=%s%lu.%06lu\r\n",
+                          fix->utc, latitude < 0 ? "-" : "", lat / 1000000UL, lat % 1000000UL,
+                          longitude < 0 ? "-" : "", lon / 1000000UL, lon % 1000000UL);
+    write_log(line, length, sizeof(line));
+}
+
+static void log_reception(const uint32_t results[GNSS_RMC_FIX + 1])
+{
+    uint32_t mask = __get_PRIMASK();
+    __disable_irq();
+    uint32_t bytes = rx_bytes;
+    uint32_t errors = rx_errors;
+    uint32_t overflows = rx_overflows;
+    __set_PRIMASK(mask);
+
+    char line[160];
+    int length = snprintf(line, sizeof(line),
+                          "GNSS RX bytes=%lu uart_errors=%lu queue_overflows=%lu other=%lu invalid=%lu no_fix=%lu fixes=%lu\r\n",
+                          (unsigned long)bytes, (unsigned long)errors, (unsigned long)overflows,
+                          (unsigned long)results[GNSS_RMC_IGNORED], (unsigned long)results[GNSS_RMC_INVALID],
+                          (unsigned long)results[GNSS_RMC_NO_FIX], (unsigned long)results[GNSS_RMC_FIX]);
+    write_log(line, length, sizeof(line));
+}
+
 static void gps_task(void *argument)
 {
     GnssRmcReader reader = {0};
@@ -97,6 +130,9 @@ static void gps_task(void *argument)
 
     printf("GNSS UART7 RX %lu 8N1\r\n", (unsigned long)GNSS_UART7_BAUD);
     uart7_start();
+    uint32_t report_interval = osKernelGetTickFreq() * 5U;
+    uint32_t last_report = osKernelGetTickCount();
+    uint32_t results[GNSS_RMC_FIX + 1] = {0};
     for (;;) {
         uint32_t mask = __get_PRIMASK();
         __disable_irq();
@@ -116,8 +152,19 @@ static void gps_task(void *argument)
 
         if (!available) {
             (void)osDelay(1);
-        } else if (gnss_rmc_feed(&reader, byte, &fix) == GNSS_RMC_FIX) {
-            log_fix(&fix);
+        } else {
+            GnssRmcResult result = gnss_rmc_feed(&reader, byte, &fix);
+            if (result != GNSS_RMC_PENDING) {
+                ++results[result];
+                if (result == GNSS_RMC_FIX) {
+                    log_fix(&fix);
+                }
+            }
+        }
+        uint32_t now = osKernelGetTickCount();
+        if (now - last_report >= report_interval) {
+            last_report = now;
+            log_reception(results);
         }
     }
 }

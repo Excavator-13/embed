@@ -60,6 +60,12 @@ python3 build/hb/main.py build --product-name HIHOPE-HH-SLHSP104
 
 - **错误码定位**（对照 [i2c_application.h](vendor/i2c_application.h) 与 [i2c_application.c](vendor/i2c_application.c)）：
   - `error=1` = `I2C_ERR_STEP_1`：卡在发 START 前的 `I2C_BUSYF_FLAG`（总线忙/未上拉至高电平）超时。
-  - `error=2` = `I2C_ERR_STEP_2`：总线已释放，START 与地址已发出，但从机未返回 ACK。
+  - `error=2` = `I2C_ERR_STEP_2`：等待总线空闲后，START 或地址阶段失败。旧固件只打印步骤码，无法区分 START 超时、地址无 ACK 和地址等待超时。
 - **课件核对与现场状态**：已逐行核对课程文档 `07.AT32芯片外设驱动_车身传感器之温湿度数据采集.docx` 与 `11.AT32芯片外设驱动_车身传感器之气压数据采集.docx`，I2C1（`PB6/PB7`、`0x38`）、I2C3（`PA8/PC9`、`0x76`）、`GPIO_MODE_MUX` 开漏及传输函数调用完全一致。现场观察传感器块表面灯亮、内部灯不亮（小车开机且充电中）；`0x38` 随按紧线在 `error=1`/`2` 间切换，指向传感器子板排线接触、供电或上拉异常，与 USB 转 TTL 线无关。
-- **阻塞项与下一步**：待排查传感器子板排线/供电与外部上拉后复测 AHT20/BME280；可先烧录已核对校验值的 `AT32-ADC-Sensors-20261222.bin`（`340ef759...`）通过同一 `COM5` 验收任务六 ADC 组并辅助确认传感器子板供电。
+- **阻塞项与下一步**：待排查传感器子板排线、供电与外部上拉后复测 AHT20/BME280。同日随后烧录 `AT32-ADC-Sensors-20261222.bin`（`340ef759...`），通过同一 `COM5` 抓取[任务六 ADC 联调日志](../adc_sensors/README.md#实车验收)。
+
+#### 2026-12-26 诊断版
+
+- 启动时记录两路 I²C 的 SCL、SDA 和控制器 BUSY。若 SCL 为高、SDA 为低，尝试以开漏方式发送最多 9 个 SCL 脉冲。两线释放后发 STOP 并恢复 I²C 配置。SCL 被拉低时跳过解锁。
+- 两线均为高且控制器空闲后，各扫描一次 `0x03`～`0x77`。探测只发送地址，打印应答地址和合计。总线仍忙时跳过扫描，遇到地址无应答继续探测，遇到其他错误打印原因并结束该路扫描。
+- 正常采集失败时打印总线电平、步骤和 `stage`。`bus_busy_timeout`、`start_timeout`、`address_nack`、`address_timeout` 分别对应等待总线空闲、等待 START、地址 NACK 和等待地址超时。`phase=after_error` 是驱动完成错误处理后的电平快照。BME280 ID 不符时同时打印实读 ID。

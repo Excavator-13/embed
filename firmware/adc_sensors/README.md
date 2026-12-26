@@ -25,7 +25,7 @@ python3 build/hb/main.py build --product-name HIHOPE-HH-SLHSP104
 复用 [恢复后的完整构建环境](../i2c_sensors/README.md#完整构建环境)，GN 生成 350 个目标，Arm GNU 10.3.1 完成 840 项构建动作，报告 `HIHOPE-HH-SLHSP104 build success`。链接映射确认 `adc_sensors_init`、`adc_sensors_read` 及 `sensor_entry` 的应用初始化注册，BIN 初始栈指针 `0x20018000`、复位向量 `0x080115c1`。完整产物和构建日志保存在 [adc-sensors-20261222](../artifacts/adc-sensors-20261222/)。
 
 - BIN 大小 159216 字节，SHA-256 `340ef759244874385f12f3560faf5a2f5d58773c44711860a1b2d3be15ae0f0d`。
-- Windows [传感器烧录交付包](../artifacts/AT32-Sensors-20261222.zip) 内命名为 `AT32-ADC-Sensors-20261222.bin`，含烧录说明和校验文件。未烧录，实车验收待现场。
+- Windows [传感器烧录交付包](../artifacts/AT32-Sensors-20261222.zip) 内命名为 `AT32-ADC-Sensors-20261222.bin`，含烧录说明和校验文件。12 月 22 日烧录结果见下文。
 
 ## 实车验收
 
@@ -53,3 +53,7 @@ ADC2 light=PA5 gas=PA4 dust=PA6 LED=PC8
 | 遮光/照光对照（12 s，58/57 组） | **`2073～2183`**（50%～53%，仅 8.2～9.1 s 轻降至 `2073`） | `107～119` | `642～852` | 用户确认已实际遮挡和照射，但读数几乎平坦 |
 
 - **结论与阻塞项**：固件启动、ADC2 初始化及连续采样正常。但遮光/强光照射未引起 `light_raw` 预期的大幅跳变（开机时从 `1005` 缓慢爬升至半压附近 `~2140` 并维持平坦），结合原理图将 `PA4～PA6` 标为 SPI 网络及 I²C 组 `error=1/2` 异常，暂不能宣称物理传感器验收通过。待现场核对传感器子板实际供电、排线连接与引脚映射，并用示波器确认 `PC8` 粉尘 LED 脉冲及物理量校准后复测。
+
+### 2026-12-26 诊断版
+
+初始化失败时打印 DWT 或 ADC 校准的具体阶段，转换超时时打印 `light_timeout pin=PA5`、`gas_timeout pin=PA4` 或 `dust_timeout pin=PA6 led=PC8`。失败后线程等待约 1 秒再初始化 ADC2 并重试。读数持续输出但遮光、照光时仍缺少响应的情况，需要现场核对子板供电和实际信号引脚。
