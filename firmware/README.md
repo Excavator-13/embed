@@ -7,6 +7,7 @@
 - 实验三任务五、六 [I²C 温湿度、气压](i2c_sensors/README.md)、[ADC 光照、可燃气体、PM2.5](adc_sensors/README.md)和 [Windows 烧录说明](传感器烧录说明.txt)。
 - 实验三任务七 [GPS／北斗](gps_demo/README.md)。
 - 实验三任务八 [RTOS 调度](rtos_demo/README.md)。
+- 拓展任务九 [停车防盗报警](anti_theft/README.md)，含串口指令、手转车轮验收步骤和本机复验命令。
 
 `artifacts/` 目录保存在各协作者本地，Git 中包含源码和构建记录。需要已构建的 BIN、ZIP 或完整日志时，可向持有产物的协作者获取。
 

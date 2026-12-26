@@ -24,6 +24,7 @@ ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-int
 
 - 小车为 Jetson / Ubuntu 20.04，底盘为 AT32F403A。教师补发的 `Template/vendor` 和 `Template/device` 在本地，AT32 使用 `arm-none-eabi-gcc`。
 - 新底层固件的烧录、串口与现场诊断见[固件目录](firmware/README.md)和[下一轮步骤](交接.md#开始下一轮的步骤)。
+- 拓展任务九[停车防盗报警](firmware/anti_theft/README.md)使用独立固件，已完成离线测试和构建，待烧录及实车验收。
 - 原底盘固件的编码器标定、测速和轮缘里程见[实验实施说明](实验实施说明.md)。黑屏、旧电机停机异常和附件搜索见[排查记录](排查记录20261124.md)。
 
 ## 原底盘固件脚本

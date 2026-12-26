@@ -1,0 +1,16 @@
+static_library("anti_theft") {
+  sources = [
+    "../led_demo/bsp_led.c",
+    "../motor_demo/encoder.c",
+    "guard.c",
+    "main.c",
+  ]
+  cflags = [ "-fno-builtin-printf" ]
+  include_dirs = [
+    "../led_demo",
+    "../motor_demo",
+    "//commonlibrary/utils_lite/include",
+    "//kernel/liteos_m/kal/cmsis",
+    "//device/soc/artery/at32f4xx/libraries/drivers/inc",
+  ]
+}
