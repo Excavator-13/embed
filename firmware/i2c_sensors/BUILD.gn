@@ -1,9 +1,21 @@
+declare_args() {
+  embed_i2c_gpio_diagnostics = false
+}
+
 static_library("i2c_sensors") {
   sources = [
     "main.c",
     "sensor_values.c",
-    "vendor/i2c_application.c",
   ]
+  if (embed_i2c_gpio_diagnostics) {
+    sources += [
+      "gpio_i2c.c",
+      "soft_i2c.c",
+    ]
+    defines = [ "I2C_GPIO_DIAGNOSTICS" ]
+  } else {
+    sources += [ "vendor/i2c_application.c" ]
+  }
 
   cflags = [ "-fno-builtin-printf" ]
 
