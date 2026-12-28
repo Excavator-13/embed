@@ -33,6 +33,13 @@
 
 首次实物验收时，保持电机停止，人工转动一个完整车轮的已知圈数，读取对应 `count` 增量。再发送 `cal` 设置正的绝对计数增量和实际圈数。课件的 11 PPR、56 减速比与旧固件的 3846.6667 次/圈均需和新固件的 x2 计数模式及实际电机规格核对。默认状态只输出原始计数和 cps。标定后额外输出 `rpm_milli`（除以 1000 得有符号 RPM）与 `distance_mm`（自开机以来有符号轮缘里程，采用此前约 100 mm 的轮径）。系数仅保存在本次运行内存中。
 
+可使用仓库根目录的 [at32_serial.py](../../at32_serial.py) 保持单次连接完成标定与短时测试，并自动归档带时间戳日志（发送 `run` 需显式加 `--allow-run`，异常中断退出前会自动补发 `stop`）：
+
+```sh
+python at32_serial.py shell --port COM5 --tag motor_diag
+python at32_serial.py cmd --port COM5 --send "cal 4 6002 3" --send "run 4 20 1000" --allow-run --wait 1.5 --tag m4_pwm20
+```
+
 ## 离线测试与构建
 
 严格交叉编译使用老师的 AT32 BSP、OpenHarmony 4.1 CMSIS/初始化头文件和 Arm GNU 13.3.Rel1。四个自编驱动/示例源文件均通过 `-Wall -Wextra -Wconversion -Wstrict-prototypes -Werror`。本机 C 测试覆盖命令边界、非法控制命令、PWM 映射、编码器正反计数回绕、实际时间间隔和转速/里程计算，AddressSanitizer 和 UndefinedBehaviorSanitizer 通过。计算参考样例采用已记录的旧固件计数作为合成输入，给定精确 3 秒时计算结果为 −11.501 RPM，约 −180.65 mm。
@@ -108,4 +115,28 @@ python3 build/hb/main.py build --product-name HIHOPE-HH-SLHSP104
 
 - `MOTOR_RUN_LIMIT` 改为 `80`。离线测试确认 `run` 接受 ±80%、拒绝 ±81%，±80% 对应 3200/4000 周期计数。
 - 清除缓存的电机对象后完成 OpenHarmony 4.1 mini 构建。核对链接成品中命令解析、占空比映射和 `MOTOR CONFIG` 均使用 80，BIN 与 ELF 转换结果一致。
-- [独立烧录包](../artifacts/AT32-Motor-Diagnostics-20261228.zip) 含 164968 字节 BIN、SHA-256 和烧录说明。BIN 的 SHA-256 为 `91c303ed1597ddb31fe7e80c7149e2649c0034f91ce8a45286a78bd1072fdbc1`。待现场烧录和复测。
+- [独立烧录包](../artifacts/AT32-Motor-Diagnostics-20261228.zip) 含 164968 字节 BIN、SHA-256 和烧录说明。BIN 的 SHA-256 为 `91c303ed1597ddb31fe7e80c7149e2649c0034f91ce8a45286a78bd1072fdbc1`。仓库另有[同一 BIN 和校验文件](../AT32-Motor-Diagnostics-20261228/README.txt)。
+
+## 2026-12-28 ±80% 诊断版实车验收记录
+
+烧录 `firmware/AT32-Motor-Diagnostics-20261228/AT32-Motor-Diagnostics-20261228.bin`（SHA-256 `91c303ed1597ddb31fe7e80c7149e2649c0034f91ce8a45286a78bd1072fdbc1`，`limit_pct=80`、`15 kHz`、最长 `3000 ms`）。先用旧 `40%` 诊断版验证 `run 4 20 1000`、`run 4 40 3000` 均由 `source=tmr6` 准时停机但未起转（手拨也不自转）；切换 `±80%` 版并 `cal 4 6002 3` 后，`+50%` 突破起转死区。
+
+| 命令 | 停机来源与耗时 | 起止 `count` | 总增量 | 峰值速度 | 日志 |
+| --- | --- | --- | ---: | ---: | --- |
+| `run 4 50 1000` | `tmr6`（`1.006 s`） | `48 → -325` | `-373` | `-11.46 RPM` | `20261228_094218_m4_v80_pwm50_1s.log` |
+| `run 4 65 1500` | `tmr6`（`1.505 s`） | `-244 → -2436` | `-2192` | `-38.69 RPM` | `20261228_094306_m4_v80_pwm65_1500ms.log` |
+| `run 4 -65 1500` | `tmr6`（`1.506 s`） | `-2436 → -196` | `+2240` | `+39.41 RPM` | `20261228_094345_m4_v80_pwm_neg65_1500ms.log` |
+| `run 4 80 1500` | `tmr6`（`1.506 s`） | `-196 → -4447` | `-4251` | `-68.38 RPM` | `20261228_094516_m4_v80_pwm80_1500ms.log` |
+| `run 1 65 1000` | `tmr6`（`1.027 s`） | `0 → -1400` | `-1400` | `-1166 cps` | `20261228_094524_m1_v80_pwm65_1s.log` |
+| `run 3 65 1000` | `tmr6`（`1.008 s`） | `0 → -1227` | `-1227` | `-1082 cps` | `20261228_094531_m3_v80_pwm65_1s.log` |
+| `run 2 65 1000` | `tmr6`（`1.027 s`） | `-18 → -1512` | `-1494` | `-1236 cps` | `20261228_094539_m2_v80_pwm65_1s.log` |
+| `run 2 -30 500` | `tmr6`（`0.507 s`） | `-1512 → -323` | `+1189` | **`+1140 cps`（异常）** | `20261228_094547_m2_v80_pwm_neg30_500ms.log` |
+
+- **发现异常**：`M2 -30% / 500 ms` 的速度幅值接近 `+65%`（`-1236 cps`），现场随即停止该轮测试，未发 `-65%`。当时仅使能 `PE10 / TMR1_CH2C` 互补通道，其 `occ_polarity` 为 `TMR_OUTPUT_ACTIVE_LOW`，有效占空比疑似反相为约 `100% - 30% = 70%`，待用波形确认。
+- **结论**：本次 M4 在 `40%` 未起转、`50%` 已起转；四路正向驱动、M4 正反转三档调速曲线、`TMR6` 硬件定时停机与编码器均正常。所有原始日志保存在本机 `serial_logs/20261228/`。
+
+## 2026-12-28 M2 极性修正版
+
+[motor.c](motor.c#L67) 将 M2 的 `TMR1_CH2C` 改为 `TMR_OUTPUT_ACTIVE_HIGH`。保留 ±80% 上限、15 kHz 目标频率和 3000 ms 时限。已完成离线测试、OpenHarmony 4.1 mini 完整构建及校验。[本地烧录包](../artifacts/AT32-Motor-M2-Polarity-20261228.zip)内 BIN 的 SHA-256 为 `4d4f3c085b565aa4088e7453d4aa5fd29b2d6b76d4b04cd3b1fa904a2fd4579a`。
+
+待现场烧录。按[交接步骤](../../交接.md#开始下一轮的步骤)确认供电和悬空条件后，先试 `run 2 -30 500`，观察 PE10 波形与编码器，预期静止或微动。确认停稳后分别试 `run 2 -65 1000` 和 `run 2 65 1000`，对照转向及速度幅值，并核对 `source=tmr6` 与实物停稳。

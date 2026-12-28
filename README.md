@@ -1,6 +1,6 @@
 # 智能小车实验
 
-本仓库保存实验脚本、操作说明和进度。原始课件位于本地 `实验2/`、`实验3/` 与 `智能小车使用手册.pdf`。这些资料、采集 CSV、环境扫描结果及 `firmware/artifacts/` 下的编译产物均保存在本地。
+本仓库保存实验脚本、操作说明和进度。原始课件位于本地 `实验2/`、`实验3/` 与 `智能小车使用手册.pdf`。这些资料、采集 CSV、环境扫描结果及 `firmware/artifacts/` 下的编译产物均保存在本地。部分发布的 BIN 和校验文件随仓库保存。
 
 现场停点与下一步见[交接](交接.md)，完成和阻塞项见[任务进度](任务进度.md)。构建、联调原始记录从[固件目录](firmware/README.md)进入。
 
@@ -24,8 +24,27 @@ ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-int
 
 - 小车为 Jetson / Ubuntu 20.04，底盘为 AT32F403A。教师补发的 `Template/vendor` 和 `Template/device` 在本地，AT32 使用 `arm-none-eabi-gcc`。
 - 新底层固件的烧录、串口与现场诊断见[固件目录](firmware/README.md)和[下一轮步骤](交接.md#开始下一轮的步骤)。
-- 拓展任务九[停车防盗报警](firmware/anti_theft/README.md)使用独立固件，已完成离线测试和构建，待烧录及实车验收。
+- 拓展任务九[停车防盗报警](firmware/anti_theft/README.md)使用独立固件，已完成构建、烧录和四轮触发实车验收。
 - 原底盘固件的编码器标定、测速和轮缘里程见[实验实施说明](实验实施说明.md)。黑屏、旧电机停机异常和附件搜索见[排查记录](排查记录20261124.md)。
+
+## AT32 固件串口联调脚本
+
+[at32_serial.py](at32_serial.py) 基于 `pyserial` 提供 Windows / Linux 通用的串口枚举、只读抓包、批量发令与交互留档功能。打开串口前先拉低 `DTR`/`RTS` 以防 CH340 误复位丢失内存标定或布防状态，发送前校验纯可打印 ASCII 并附加 `\n`，所有日志默认保存到本机 `serial_logs/YYYYMMDD/`（已被 Git 忽略）。
+
+- `USART1`（板载 CH340，115200 8N1）：实验四电机 `motor_demo`、任务九防盗 `anti_theft`。
+- `USART2`（USB 转 TTL，PD5 TX / PD6 RX / GND 共地 / 不接 VCC，115200 8N1）：实验五/六 `i2c_sensors`、`adc_sensors` 与任务七 `gps_demo`。
+
+```sh
+python at32_serial.py ports
+python at32_serial.py capture --port COM5 --seconds 15 --tag i2c_diag
+python at32_serial.py cmd --port COM5 --send "status" --wait 1.5 --tag motor_status
+python at32_serial.py shell --port COM5 --tag anti_theft
+```
+
+- `capture` 为只读监听，绝不向串口写入字节；`--seconds 0` 表示持续监听至 `Ctrl+C`。
+- `cmd` 在单次连接内依次发送多条 `--send` 指令，发送电机 `run ...` 指令必须显式加 `--allow-run`；只要会话发过 `run`，异常中断退出前会自动补发一次 `stop`。
+- `shell` 支持 `:note <文本>` 在终端与日志中写入现场观察备注（不发往串口），输入 `:quit` 退出。
+- 离线单元测试：`python -m unittest -v test_at32_serial.py`。
 
 ## 原底盘固件脚本
 

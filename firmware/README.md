@@ -9,7 +9,7 @@
 - 实验三任务八 [RTOS 调度](rtos_demo/README.md)。
 - 拓展任务九 [停车防盗报警](anti_theft/README.md)，含串口指令、手转车轮验收步骤和本机复验命令。
 
-`artifacts/` 目录保存在各协作者本地，Git 中包含源码和构建记录。需要已构建的 BIN、ZIP 或完整日志时，可向持有产物的协作者获取。
+`artifacts/` 目录保存在各协作者本地。Git 中包含源码、构建记录和部分发布的 BIN。需要本地 ZIP、其他构建产物或完整日志时，可向持有产物的协作者获取。Windows / Linux 现场串口监听、交互发令与时间戳日志归档可使用仓库根目录的 [at32_serial.py](../at32_serial.py)。
 
 ## AT32 板载 PC1 点灯
 
