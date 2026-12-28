@@ -69,3 +69,15 @@ python3 build/hb/main.py build --product-name HIHOPE-HH-SLHSP104
 - 启动时记录两路 I²C 的 SCL、SDA 和控制器 BUSY。若 SCL 为高、SDA 为低，尝试以开漏方式发送最多 9 个 SCL 脉冲。两线释放后发 STOP 并恢复 I²C 配置。SCL 被拉低时跳过解锁。
 - 两线均为高且控制器空闲后，各扫描一次 `0x03`～`0x77`。探测只发送地址，打印应答地址和合计。总线仍忙时跳过扫描，遇到地址无应答继续探测，遇到其他错误打印原因并结束该路扫描。
 - 正常采集失败时打印总线电平、步骤和 `stage`。`bus_busy_timeout`、`start_timeout`、`address_nack`、`address_timeout` 分别对应等待总线空闲、等待 START、地址 NACK 和等待地址超时。`phase=after_error` 是驱动完成错误处理后的电平快照。BME280 ID 不符时同时打印实读 ID。
+
+#### 2026-12-28 诊断版插线与拔线对照记录
+
+烧录 `AT32-I2C-Diagnostics-20261226.bin`（`USART2 / COM5`，115200 8N1）。现场确认接线正确且不变，传感器块内部指示灯不亮（与 12 月 22 日一致）。
+
+| 测试状态 | `I2C1`（AHT20，`PB6/PB7`） | `I2C3`（BME280，`PA8/PC9`） | 本地日志 |
+| --- | --- | --- | --- |
+| 插线热接（12 s） | `before_transfer` 在 `1,1,0` 与 `1,0,1` 间循环，`after_error` 出现 `1,0,1` 及 `0,0,1`；在 `address_timeout`（`detail=15`）与 `start_timeout`（`detail=13`）间交替 | 前后始终 `scl=1 sda=1 busy=0`，全部 `address_timeout`（`detail=15`，约 `44 ms`） | `20261228_095659_i2c_diag.log` |
+| 插线复位扫描（15 s，抓到 2 次启动） | `before_scan scl=1 sda=1 busy=0` → `after_error scl=1 sda=0 busy=1` → `scan_aborted addr=0x03 detail=15 stage=address_timeout` | `before_scan scl=1 sda=1 busy=0` → `after_error scl=1 sda=1 busy=0` → `scan_aborted addr=0x03 detail=15 stage=address_timeout` | `20261228_100015_i2c_diag_boot_scan.log` |
+| 拔掉传感器空载（12 s，含复位） | `scl=0 sda=1 busy=1`（偶发飘成 `1,1,1`），`scan skipped: bus_not_idle`，全部 `bus_busy_timeout` | `scl=0 sda=0 busy=1`，`scan skipped: bus_not_idle`，全部 `bus_busy_timeout` | `20261228_101149_i2c_diag_unplugged.log` |
+
+- **事实小结**：插线时两路均被外部上拉保持为 `1,1,0`，拔线后立刻跌 `0`；但两路全地址扫描都在首个空地址 `0x03` 报 `address_timeout` 而非 `address_nack`。后续固件调整建议见[交接](../../交接.md#2026-12-28-固件调整建议事实与推测)。

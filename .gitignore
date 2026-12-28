@@ -3,6 +3,7 @@ __pycache__/
 *.py[cod]
 *.csv
 /motor_measurements/
+/serial_logs/
 /firmware/artifacts/
 
 # 原始课程资料与提取文本保留在本地。
