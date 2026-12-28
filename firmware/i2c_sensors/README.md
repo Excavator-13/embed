@@ -90,7 +90,38 @@ GPIO 版沿用两路原引脚，释放开漏输出后由外部上拉，总线节
 
 - **离线验证**已通过软件 I²C 模拟总线测试和 AHT20、BME280 样值测试，两组均使用 AddressSanitizer、UndefinedBehaviorSanitizer。模拟总线覆盖地址 ACK/NACK、数据 NACK、连续读的 ACK 与末字节 NACK、SCL 拉伸与超时、总线恢复。
 - **构建**使用 OpenHarmony 4.1 mini 和 GNU Arm 10.3.1，软件版与默认硬件版均完成整机链接。软件版 BIN 与 ELF 转换结果一致，已核对 GPIO 启动标识和软件探测、读写符号。[本机 ELF、链接映射和日志](../artifacts/i2c-gpio-diagnostics-20261228/)
-- **烧录与实测**待现场完成。保持 12 月 28 日硬件 I²C 对照时的接线，记录子板电压、指示灯和 USART2 的完整启动日志。优先核对 `0x03` 能否返回正常 NACK、`0x38` 和 `0x76` 能否应答，以及两路能否输出有效采样。[烧录说明](../AT32-I2C-GPIO-Diagnostics-20261228/README.txt)
+- **烧录与实测**已完成（2026-12-28，见下节）。[烧录说明](../AT32-I2C-GPIO-Diagnostics-20261228/README.txt)
+
+#### 2026-12-28 GPIO 软件 I²C 实车结果
+
+烧录 `AT32-I2C-GPIO-Diagnostics-20261228.bin`（SHA-256 `9ca55f66ee9be3ac0ca937fa99dbb835fdbf7c84e469756a00026e9403eabdcf`，`USART2 / COM5`，115200 8N1），保持原接线抓取运行 20 s（`20261228_112135_i2c_gpio_diag.log`）与复位启动扫描 15 s（`20261228_112255_i2c_gpio_diag_boot.log`）。
+
+```text
+I2C GPIO diagnostics: AHT20 I2C1 PB6/PB7 0x38, BME280 I2C3 PA8/PC9 0x76
+I2C1 gpio lines phase=before_scan scl=1 sda=1
+I2C1 gpio recovery clock_attempts=0 stage=ok
+I2C1 gpio lines phase=after_recovery scl=1 sda=1
+I2C1 gpio probe addr=0x03 stage=scl_timeout clocks=1 scl=0 sda=0
+I2C1 gpio lines phase=scan_aborted scl=0 sda=1
+I2C3 gpio lines phase=before_scan scl=1 sda=1
+I2C3 gpio recovery clock_attempts=0 stage=ok
+I2C3 gpio lines phase=after_recovery scl=1 sda=1
+I2C3 gpio probe addr=0x03 stage=address_nack clocks=9 scl=111111111 sda=000001101
+I2C3 gpio probe addr=0x76 stage=ack clocks=9 scl=111111111 sda=111011000
+I2C3 gpio scan complete found=1
+```
+
+| 传感器 / 总线 | GPIO 软件 I²C 实测 | 结论 |
+| --- | --- | --- |
+| **BME280**（`I2C3`，`PA8/PC9`，`0x76`） | `0x03` 返回 9 位 `address_nack`，`0x76` 返回 `ack`（`found=1`）；持续稳定输出 `temp_centi_c=2956～2962`（**29.56～29.62 °C**）、`pressure_pa=101882～101903`（**1018.82～1019.03 hPa**） | **实物验收通过！** 证明此前 `I2C3` 超时系 AT32 硬件 I²C 驱动问题，传感器与接线完好 |
+| **AHT20**（`I2C1`，`PB6/PB7`，`0x38`） | `before_scan`/`before_transfer` 空闲多数为 `scl=1 sda=1`（偶见 `scl=0`），一旦释放第 1 个时钟位即报 `stage=scl_timeout clocks=1 scl=0 sda=0`，`scan_aborted` 时 `scl=0 sda=1`；下一轮（约 0.6 s 后）又恢复为 `scl=1 sda=1` | **`PB6 (SCL)` 释放后无法在 1 ms 内拉回高电平，但约 0.6 s 内可自行恢复**——高度疑似 `I2C1` 上拉过弱 / 电容负载过大（RC 上升极慢），或 `PB6` 挂载异常/从机持续拉低 `SCL` |
+
+- **1 号车拔插复测与 2 号车换车验收（同日后续）**：
+  - 1 号车重插模块后（`20261228_113729_i2c_gpio_replugged.log`），`BME280` 仍稳定（`29.38～29.40 °C`、`101880～101886 Pa`），`I2C1` 仍交替出现 `scl_timeout` 与 `sda_held_low`（拔下期间 `COM5` 一度静默 `0` 字节）。
+  - **换用 2 号车复测**（`20261228_114302_car2_i2c_gpio_check.log`，8 s / 13 组完整采样，**零报错**）：
+    - **`AHT20`（`I2C1`, `0x38`）**：`temp_centi_c=2881～2884`（**`28.81～28.84 °C`**）、`humidity_centi_pct=897～907`（**`8.97%～9.07% RH`**），连续 13 帧全部通过 CRC-8 校验。
+    - **`BME280`（`I2C3`, `0x76`）**：`temp_centi_c=2962～2965`（**`29.62～29.65 °C`**）、`pressure_pa=101911～101926`（**`1019.11～1019.26 hPa`**）。
+  - **最终结论**：**AHT20 温湿度与 BME280 气压（含温度）实物验收全部通过！** 证明 GPIO 软件 I²C 驱动本身无缺陷，1 号车 `I2C1` 异常系 1 号车 AHT20 硬件/接线故障，而此前硬件 I²C `I2C3` 超时系 AT32 硬件 I²C 驱动问题。
 
 在仓库根目录运行软件 I²C 离线测试。
 
