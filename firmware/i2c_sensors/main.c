@@ -3,18 +3,34 @@
 #include <stdio.h>
 
 #include "cmsis_os2.h"
-#include "i2c_application.h"
 #include "ohos_init.h"
 #include "sensor_values.h"
 
-#define AHT20_ADDRESS (0x38U << 1)
-#define BME280_ADDRESS (0x76U << 1)
+#ifdef I2C_GPIO_DIAGNOSTICS
+#include "gpio_i2c.h"
+#else
+#include "i2c_application.h"
+#endif
+
+#define AHT20_ADDRESS 0x38U
+#define BME280_ADDRESS 0x76U
+
+static Bme280Calibration bme280_calibration;
+
+static void delay_ms_rounded(uint32_t ms)
+{
+    uint32_t ticks = (uint32_t)(((uint64_t)ms * osKernelGetTickFreq() + 999U) / 1000U) + 1U;
+    (void)osDelay(ticks);
+}
+
+#ifndef I2C_GPIO_DIAGNOSTICS
 /* The vendor polling API uses a loop count, not milliseconds. */
 #define I2C_POLL_LIMIT 65535U
 
+typedef i2c_handle_type SensorBus;
+
 static i2c_handle_type aht20_bus = { .i2cx = I2C1 };
 static i2c_handle_type bme280_bus = { .i2cx = I2C3 };
-static Bme280Calibration bme280_calibration;
 
 typedef struct {
     gpio_type *scl_port;
@@ -32,7 +48,7 @@ static const BusPins *bus_pins(const i2c_handle_type *bus)
     return bus->i2cx == I2C1 ? &i2c1_pins : &i2c3_pins;
 }
 
-static void log_bus(const i2c_handle_type *bus, const char *phase)
+static void sensor_bus_log(const SensorBus *bus, const char *phase)
 {
     const BusPins *pins = bus_pins(bus);
     flag_status scl = gpio_input_data_bit_read(pins->scl_port, pins->scl_pin);
@@ -59,15 +75,9 @@ static void log_transfer_error(const i2c_handle_type *bus, const char *operation
             stage = "address";
         }
     }
-    log_bus(bus, "after_error");
+    sensor_bus_log(bus, "after_error");
     printf("I2C %s addr=0x%02x error=%d detail=%d stage=%s\r\n", operation,
            (unsigned int)(address >> 1), (int)status, (int)bus->error_code, stage);
-}
-
-static void delay_ms_rounded(uint32_t ms)
-{
-    uint32_t ticks = (uint32_t)(((uint64_t)ms * osKernelGetTickFreq() + 999U) / 1000U) + 1U;
-    (void)osDelay(ticks);
 }
 
 static void configure_bus_pins(const BusPins *pins, gpio_mode_type mode)
@@ -97,6 +107,11 @@ void i2c_lowlevel_init(i2c_handle_type *bus)
     configure_bus_pins(bus_pins(bus), GPIO_MODE_MUX);
     i2c_init(bus->i2cx, I2C_FSMODE_DUTY_2_1, 100000U);
     i2c_own_address1_set(bus->i2cx, I2C_ADDRESS_MODE_7BIT, 0U);
+}
+
+static void sensor_bus_init(SensorBus *bus)
+{
+    i2c_config(bus);
 }
 
 static void recover_bus(i2c_handle_type *bus, const BusPins *pins)
@@ -129,13 +144,14 @@ static void recover_bus(i2c_handle_type *bus, const BusPins *pins)
     }
     i2c_config(bus);
     printf("I2C%u recovery clock_attempts=%u\r\n", pins->number, pulses);
-    log_bus(bus, "after_recovery");
+    sensor_bus_log(bus, "after_recovery");
 }
 
-static void scan_bus(i2c_handle_type *bus)
+static void sensor_bus_scan(SensorBus *bus, uint8_t expected_address)
 {
+    (void)expected_address;
     const BusPins *pins = bus_pins(bus);
-    log_bus(bus, "before_scan");
+    sensor_bus_log(bus, "before_scan");
     if (gpio_input_data_bit_read(pins->scl_port, pins->scl_pin) != RESET &&
         gpio_input_data_bit_read(pins->sda_port, pins->sda_pin) == RESET) {
         recover_bus(bus, pins);
@@ -163,38 +179,41 @@ static void scan_bus(i2c_handle_type *bus)
     printf("I2C%u scan complete found=%u\r\n", pins->number, found);
 }
 
-static bool write_bytes(i2c_handle_type *bus, uint16_t address, uint8_t *data, uint16_t size)
+static bool sensor_bus_write(SensorBus *bus, uint8_t address, uint8_t *data, uint16_t size)
 {
-    i2c_status_type status = i2c_master_transmit(bus, address, data, size, I2C_POLL_LIMIT);
+    uint16_t wire_address = (uint16_t)((unsigned int)address << 1);
+    i2c_status_type status = i2c_master_transmit(bus, wire_address, data, size, I2C_POLL_LIMIT);
     if (status != I2C_OK) {
-        log_transfer_error(bus, "write", address, status);
+        log_transfer_error(bus, "write", wire_address, status);
         return false;
     }
     return true;
 }
 
-static bool read_bytes(i2c_handle_type *bus, uint16_t address, uint8_t *data, uint16_t size)
+static bool sensor_bus_read(SensorBus *bus, uint8_t address, uint8_t *data, uint16_t size)
 {
-    i2c_status_type status = i2c_master_receive(bus, address, data, size, I2C_POLL_LIMIT);
+    uint16_t wire_address = (uint16_t)((unsigned int)address << 1);
+    i2c_status_type status = i2c_master_receive(bus, wire_address, data, size, I2C_POLL_LIMIT);
     if (status != I2C_OK) {
-        log_transfer_error(bus, "read", address, status);
+        log_transfer_error(bus, "read", wire_address, status);
         return false;
     }
     return true;
 }
+#endif
 
 static bool aht20_status(uint8_t *status)
 {
     uint8_t command = 0x71U;
-    return write_bytes(&aht20_bus, AHT20_ADDRESS, &command, 1) &&
-           read_bytes(&aht20_bus, AHT20_ADDRESS, status, 1);
+    return sensor_bus_write(&aht20_bus, AHT20_ADDRESS, &command, 1) &&
+           sensor_bus_read(&aht20_bus, AHT20_ADDRESS, status, 1);
 }
 
 static bool aht20_init(void)
 {
-    i2c_config(&aht20_bus);
+    sensor_bus_init(&aht20_bus);
     delay_ms_rounded(100U);
-    log_bus(&aht20_bus, "before_transfer");
+    sensor_bus_log(&aht20_bus, "before_transfer");
     uint8_t status;
     if (!aht20_status(&status)) {
         return false;
@@ -202,11 +221,11 @@ static bool aht20_init(void)
     if ((status & 0x88U) != 0x08U) {
         uint8_t reset = 0xbaU;
         uint8_t calibrate[] = { 0xbeU, 0x08U, 0x00U };
-        if (!write_bytes(&aht20_bus, AHT20_ADDRESS, &reset, 1)) {
+        if (!sensor_bus_write(&aht20_bus, AHT20_ADDRESS, &reset, 1)) {
             return false;
         }
         delay_ms_rounded(20U);
-        if (!write_bytes(&aht20_bus, AHT20_ADDRESS, calibrate, sizeof(calibrate))) {
+        if (!sensor_bus_write(&aht20_bus, AHT20_ADDRESS, calibrate, sizeof(calibrate))) {
             return false;
         }
         delay_ms_rounded(40U);
@@ -220,18 +239,18 @@ static bool aht20_init(void)
 static bool aht20_sample(Aht20Sample *sample)
 {
     uint8_t trigger[] = { 0xacU, 0x33U, 0x00U };
-    if (!write_bytes(&aht20_bus, AHT20_ADDRESS, trigger, sizeof(trigger))) {
+    if (!sensor_bus_write(&aht20_bus, AHT20_ADDRESS, trigger, sizeof(trigger))) {
         return false;
     }
     delay_ms_rounded(80U);
     for (unsigned int retry = 0; retry < 5; ++retry) {
         uint8_t status;
-        if (!read_bytes(&aht20_bus, AHT20_ADDRESS, &status, 1)) {
+        if (!sensor_bus_read(&aht20_bus, AHT20_ADDRESS, &status, 1)) {
             return false;
         }
         if ((status & 0x80U) == 0U) {
             uint8_t frame[7];
-            return read_bytes(&aht20_bus, AHT20_ADDRESS, frame, sizeof(frame)) &&
+            return sensor_bus_read(&aht20_bus, AHT20_ADDRESS, frame, sizeof(frame)) &&
                    aht20_decode(frame, sample);
         }
         delay_ms_rounded(20U);
@@ -242,20 +261,20 @@ static bool aht20_sample(Aht20Sample *sample)
 static bool bme280_read(uint8_t reg, uint8_t *data, uint16_t size)
 {
     /* The course driver selects the 8-bit register, then reads the result. */
-    return write_bytes(&bme280_bus, BME280_ADDRESS, &reg, 1) &&
-           read_bytes(&bme280_bus, BME280_ADDRESS, data, size);
+    return sensor_bus_write(&bme280_bus, BME280_ADDRESS, &reg, 1) &&
+           sensor_bus_read(&bme280_bus, BME280_ADDRESS, data, size);
 }
 
 static bool bme280_write(uint8_t reg, uint8_t value)
 {
     uint8_t command[] = { reg, value };
-    return write_bytes(&bme280_bus, BME280_ADDRESS, command, sizeof(command));
+    return sensor_bus_write(&bme280_bus, BME280_ADDRESS, command, sizeof(command));
 }
 
 static bool bme280_init(void)
 {
-    i2c_config(&bme280_bus);
-    log_bus(&bme280_bus, "before_transfer");
+    sensor_bus_init(&bme280_bus);
+    sensor_bus_log(&bme280_bus, "before_transfer");
     uint8_t id;
     if (!bme280_read(0xd0U, &id, 1)) {
         return false;
@@ -294,14 +313,23 @@ static bool bme280_sample(Bme280Sample *sample)
 static void sensor_task(void *argument)
 {
     (void)argument;
+#ifdef I2C_GPIO_DIAGNOSTICS
+    printf("I2C GPIO diagnostics: AHT20 I2C1 PB6/PB7 0x38, BME280 I2C3 PA8/PC9 0x76\r\n");
+    if (!gpio_i2c_clock_init()) {
+        printf("I2C GPIO timing init failed: DWT unavailable\r\n");
+        (void)osThreadExit();
+        return;
+    }
+#else
     crm_periph_clock_enable(CRM_I2C1_PERIPH_CLOCK, AT_TRUE);
     crm_periph_clock_enable(CRM_I2C3_PERIPH_CLOCK, AT_TRUE);
     printf("AHT20 I2C1 0x38; BME280 I2C3 0x76\r\n");
-    i2c_config(&aht20_bus);
-    i2c_config(&bme280_bus);
+#endif
+    sensor_bus_init(&aht20_bus);
+    sensor_bus_init(&bme280_bus);
     delay_ms_rounded(100U);
-    scan_bus(&aht20_bus);
-    scan_bus(&bme280_bus);
+    sensor_bus_scan(&aht20_bus, AHT20_ADDRESS);
+    sensor_bus_scan(&bme280_bus, BME280_ADDRESS);
     bool aht_ready = false;
     bool bme_ready = false;
     for (;;) {

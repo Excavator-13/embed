@@ -81,3 +81,30 @@ python3 build/hb/main.py build --product-name HIHOPE-HH-SLHSP104
 | 拔掉传感器空载（12 s，含复位） | `scl=0 sda=1 busy=1`（偶发飘成 `1,1,1`），`scan skipped: bus_not_idle`，全部 `bus_busy_timeout` | `scl=0 sda=0 busy=1`，`scan skipped: bus_not_idle`，全部 `bus_busy_timeout` | `20261228_101149_i2c_diag_unplugged.log` |
 
 - **事实小结**：插线时两路均被外部上拉保持为 `1,1,0`，拔线后立刻跌 `0`；但两路全地址扫描都在首个空地址 `0x03` 报 `address_timeout` 而非 `address_nack`。后续固件调整建议见[交接](../../交接.md#2026-12-28-固件调整建议事实与推测)。
+
+### 2026-12-28 GPIO 软件 I²C 对照版
+
+GPIO 版沿用两路原引脚，释放开漏输出后由外部上拉，总线节拍使用 Cortex-M4 DWT。每个时钟高、低相位各留至少 10 µs，释放 SCL 后等待回读变高，约 1 ms 等不到就退出。启动时记录总线电平，SDA 被拉低时尝试最多 9 个恢复脉冲并发 STOP，然后扫描 `0x03～0x77`，最后复用 AHT20、BME280 的原采样流程。
+
+扫描时，串口打印 `0x03`、预期地址、任何应答及总线异常的地址阶段回读。`clocks=9` 时，`scl`、`sda` 各含 8 个地址与方向位以及第 9 个应答位的实测电平。正常空地址 `0x03` 预期为 `stage=address_nack clocks=9 scl=111111111 sda=000001101`。遇到正常 NACK 时扫描继续，遇到电平异常时结束该路扫描。后续读写失败时也会打印该次传输的地址阶段回读和出错后的总线电平。
+
+- **离线验证**已通过软件 I²C 模拟总线测试和 AHT20、BME280 样值测试，两组均使用 AddressSanitizer、UndefinedBehaviorSanitizer。模拟总线覆盖地址 ACK/NACK、数据 NACK、连续读的 ACK 与末字节 NACK、SCL 拉伸与超时、总线恢复。
+- **构建**使用 OpenHarmony 4.1 mini 和 GNU Arm 10.3.1，软件版与默认硬件版均完成整机链接。软件版 BIN 与 ELF 转换结果一致，已核对 GPIO 启动标识和软件探测、读写符号。[本机 ELF、链接映射和日志](../artifacts/i2c-gpio-diagnostics-20261228/)
+- **烧录与实测**待现场完成。保持 12 月 28 日硬件 I²C 对照时的接线，记录子板电压、指示灯和 USART2 的完整启动日志。优先核对 `0x03` 能否返回正常 NACK、`0x38` 和 `0x76` 能否应答，以及两路能否输出有效采样。[烧录说明](../AT32-I2C-GPIO-Diagnostics-20261228/README.txt)
+
+在仓库根目录运行软件 I²C 离线测试。
+
+```sh
+build_dir=$(mktemp -d /tmp/embed-soft-i2c.XXXXXXXX)
+cc -std=c99 -Wall -Wextra -Wstrict-prototypes -Wconversion -Werror \
+  -fsanitize=address,undefined -g firmware/i2c_sensors/soft_i2c.c \
+  firmware/i2c_sensors/test_soft_i2c.c -o "$build_dir/test_soft_i2c"
+"$build_dir/test_soft_i2c"
+```
+
+在 OpenHarmony 源码中按上文选中 `i2c_sensors` 后，运行下列命令。省略 `--gn-args` 时构建默认的硬件 I²C 版。复用同一输出目录并切换实现时，可先移走输出目录 `libs/` 下上一次生成的 `libi2c_sensors.a`，避免增量归档保留旧对象。
+
+```sh
+python3 build/hb/main.py build --product-name HIHOPE-HH-SLHSP104 \
+  --gn-args embed_i2c_gpio_diagnostics=true
+```
