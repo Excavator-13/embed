@@ -137,6 +137,14 @@ python3 build/hb/main.py build --product-name HIHOPE-HH-SLHSP104
 
 ## 2026-12-28 M2 极性修正版
 
-[motor.c](motor.c#L67) 将 M2 的 `TMR1_CH2C` 改为 `TMR_OUTPUT_ACTIVE_HIGH`。保留 ±80% 上限、15 kHz 目标频率和 3000 ms 时限。已完成离线测试、OpenHarmony 4.1 mini 完整构建及校验。[本地烧录包](../artifacts/AT32-Motor-M2-Polarity-20261228.zip)内 BIN 的 SHA-256 为 `4d4f3c085b565aa4088e7453d4aa5fd29b2d6b76d4b04cd3b1fa904a2fd4579a`。
+[motor.c](motor.c#L67) 将 M2 的 `TMR1_CH2C` 改为 `TMR_OUTPUT_ACTIVE_HIGH`。保留 ±80% 上限、15 kHz 目标频率和 3000 ms 时限。已完成离线测试、OpenHarmony 4.1 mini 完整构建及校验。[仓库烧录说明](../AT32-Motor-M2-Polarity-20261228/README.txt)附 BIN 和校验文件，本地另有[烧录 ZIP](../artifacts/AT32-Motor-M2-Polarity-20261228.zip)。BIN 的 SHA-256 为 `4d4f3c085b565aa4088e7453d4aa5fd29b2d6b76d4b04cd3b1fa904a2fd4579a`。
 
-待现场烧录。按[交接步骤](../../交接.md#开始下一轮的步骤)确认供电和悬空条件后，先试 `run 2 -30 500`，观察 PE10 波形与编码器，预期静止或微动。确认停稳后分别试 `run 2 -65 1000` 和 `run 2 65 1000`，对照转向及速度幅值，并核对 `source=tmr6` 与实物停稳。
+12 月 28 日烧录该 BIN 后完成以下实车复测。
+
+| 命令 | 停机来源与耗时 | 起止 `count` | 总增量 | 峰值速度 | 停机归零 | 日志 |
+| --- | --- | --- | ---: | ---: | --- | --- |
+| `run 2 -30 500`（静止） | `tmr6`（`0.503 s`） | `-153 → -153` | `0` | `0 cps` | 全程静止 `delta=0` | `20261228_103515_m2_polfix_neg30_500ms_still.log` |
+| `run 2 -65 1000` | `tmr6`（`1.007 s`） | `-153 → 1527` | `+1680` | `+1372 cps` | 停稳 `delta=0` | `20261228_103530_m2_polfix_neg65_1s.log` |
+| `run 2 65 1000` | `tmr6`（`1.006 s`） | `1527 → -140` | `-1667` | `-1292 cps` | 停稳 `delta=0` | `20261228_103540_m2_polfix_pos65_1s.log` |
+
+- **验收结论**：M2 反向死区恢复正常（`-30%` 静止不起转），`-65%` 与 `+65%` 转向相反且位移高度对称（`+1680` vs `-1667`），全部 `source=tmr6` 准时停稳归零。实验二任务四底层驱动实物验收通过。*(另注：`20261228_103329_m2_polfix_neg30_500ms.log` 为首次试测，启动前车身被轻碰，无异常起转后以 `103515` 静止复测为准。)*
