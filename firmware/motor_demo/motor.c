@@ -63,9 +63,8 @@ static void pwm_channel(tmr_type *timer, tmr_channel_select_type channel, bool c
     config.oc_polarity = TMR_OUTPUT_ACTIVE_HIGH;
     config.oc_idle_state = AT_FALSE;
     config.oc_output_state = complementary ? AT_FALSE : AT_TRUE;
-    /* CHxC is inverted relative to OCREF. Invert its polarity for
-       an active-high pulse during CNT < compare, just like CHx. */
-    config.occ_polarity = TMR_OUTPUT_ACTIVE_LOW;
+    /* Use active-high polarity for M2B (TMR1_CH2C) so its duty follows the command. */
+    config.occ_polarity = TMR_OUTPUT_ACTIVE_HIGH;
     config.occ_idle_state = AT_FALSE;
     config.occ_output_state = complementary ? AT_TRUE : AT_FALSE;
     tmr_output_channel_config(timer, channel, &config);

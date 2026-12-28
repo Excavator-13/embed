@@ -11,15 +11,17 @@ static void test_commands(void)
     assert(motor_parse_command("run 4 -20 3000", &command));
     assert(command.type == MOTOR_COMMAND_RUN && command.wheel == 3U &&
            command.pwm == -20 && command.duration_ms == 3000U);
-    assert(motor_parse_command("run 1 +40 1000", &command));
-    assert(command.wheel == 0U && command.pwm == 40);
+    assert(motor_parse_command("run 1 +80 1000", &command));
+    assert(command.wheel == 0U && command.pwm == 80);
+    assert(motor_parse_command("run 4 -80 1000", &command));
+    assert(command.wheel == 3U && command.pwm == -80);
     assert(motor_parse_command("stop", &command) && command.type == MOTOR_COMMAND_STOP);
     assert(motor_parse_command("status", &command) && command.type == MOTOR_COMMAND_STATUS);
     assert(motor_parse_command("cal 4 11540 3", &command));
     assert(command.type == MOTOR_COMMAND_CALIBRATE && command.counts == 11540U && command.turns == 3U);
 
     const char *invalid[] = {
-        "run 0 20 1000", "run 5 20 1000", "run 4 41 1000", "run 4 -41 1000",
+        "run 0 20 1000", "run 5 20 1000", "run 4 81 1000", "run 4 -81 1000",
         "run 4 0 1000", "run 4 20 3001", "run 4 20 0", "run 4 20 -1",
         "run4 20 1000", "run 4+20 1000", "run 4 20 1000 extra", "run 4 20",
         "run 4 9999999999999999999999999 1000", "cal 4 0 3", "cal 4 2 3",
@@ -37,7 +39,10 @@ static void test_pwm_and_encoder(void)
     assert(motor_duty_compare(40) == 1600U);
     assert(motor_duty_compare(0) == 0U);
     assert(motor_duty_compare(INT16_MIN) == 0U);
-    assert(motor_duty_compare(41) == 0U);
+    assert(motor_duty_compare(80) == 3200U);
+    assert(motor_duty_compare(-80) == 3200U);
+    assert(motor_duty_compare(81) == 0U);
+    assert(motor_duty_compare(-81) == 0U);
     assert(encoder_delta(10U, 3U) == 7);
     assert(encoder_delta(3U, 10U) == -7);
     assert(encoder_delta(3U, UINT32_MAX - 2U) == 6);

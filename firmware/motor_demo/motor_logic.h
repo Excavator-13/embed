@@ -6,7 +6,7 @@
 
 #define MOTOR_COUNT 4U
 #define MOTOR_PWM_PERIOD 4000U
-#define MOTOR_RUN_LIMIT 40
+#define MOTOR_RUN_LIMIT 80
 #define MOTOR_MAX_DURATION_MS 3000U
 
 typedef enum {
