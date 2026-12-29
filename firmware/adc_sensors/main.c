@@ -18,6 +18,7 @@ static const char *const status_text[] = {
     [ADC_SENSORS_LIGHT_TIMEOUT] = "light_timeout pin=PA5",
     [ADC_SENSORS_GAS_TIMEOUT] = "gas_timeout pin=PA4",
     [ADC_SENSORS_DUST_TIMEOUT] = "dust_timeout pin=PA6 led=PC8",
+    [ADC_SENSORS_PA7_TIMEOUT] = "pa7_timeout pin=PA7",
 };
 
 static void sensor_task(void *argument)
@@ -32,14 +33,14 @@ static void sensor_task(void *argument)
             (void)osDelay(retry_period);
             continue;
         }
-        printf("ADC2 light=PA5 gas=PA4 dust=PA6 LED=PC8\r\n");
+        printf("ADC2 light=PA5 gas=PA4 dust=PA6 LED=PC8 aux=PA7 dummy=1\r\n");
         AdcSensorSample sample;
         while ((status = adc_sensors_read(&sample)) == ADC_SENSORS_OK) {
             /* Course estimate (0.17 * raw - 0.1), scaled by 100 for integer printf. */
             unsigned long dust_estimate = sample.dust == 0U ? 0UL : 17UL * sample.dust - 10UL;
-            printf("light_raw=%u light_adc_pct=%lu gas_raw=%u gas_adc_pct=%lu\r\n",
+            printf("light_raw=%u light_adc_pct=%lu gas_raw=%u gas_adc_pct=%lu pa7_raw=%u\r\n",
                    (unsigned int)sample.light, adc_percent(sample.light),
-                   (unsigned int)sample.gas, adc_percent(sample.gas));
+                   (unsigned int)sample.gas, adc_percent(sample.gas), (unsigned int)sample.pa7);
             printf("dust_raw=%u pm25_course_est=%lu.%02lu ug/m3\r\n",
                    (unsigned int)sample.dust, dust_estimate / 100UL, dust_estimate % 100UL);
             (void)osDelay(period);

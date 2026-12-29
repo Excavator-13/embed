@@ -11,16 +11,9 @@ static bool before_deadline(uint32_t start, uint32_t duration_us)
     return (uint32_t)(DWT->CYCCNT - start) < duration_us * cycles_per_us;
 }
 
-static void prepare_channel(adc_channel_select_type channel, adc_sampletime_select_type sample_time)
+static bool convert_channel(uint16_t *value)
 {
-    adc_ordinary_channel_set(ADC2, channel, 1, sample_time);
     adc_flag_clear(ADC2, ADC_CCE_FLAG);
-}
-
-static bool read_channel(adc_channel_select_type channel, uint16_t *value)
-{
-    /* The light sensor's resistive divider can have high source impedance. */
-    prepare_channel(channel, ADC_SAMPLETIME_239_5);
     uint32_t start = DWT->CYCCNT;
     adc_ordinary_software_trigger_enable(ADC2, AT_TRUE);
     while (adc_flag_get(ADC2, ADC_CCE_FLAG) == RESET) {
@@ -32,9 +25,23 @@ static bool read_channel(adc_channel_select_type channel, uint16_t *value)
     return true;
 }
 
+static bool read_channel(adc_channel_select_type channel, uint16_t *value)
+{
+    /* Let high-impedance inputs settle after switching the ADC multiplexer. */
+    adc_ordinary_channel_set(ADC2, channel, 1, ADC_SAMPLETIME_239_5);
+    uint16_t discarded;
+    return convert_channel(&discarded) && convert_channel(value);
+}
+
 static bool read_dust(uint16_t *value)
 {
-    prepare_channel(ADC_CHANNEL_6, ADC_SAMPLETIME_28_5);
+    adc_ordinary_channel_set(ADC2, ADC_CHANNEL_6, 1, ADC_SAMPLETIME_28_5);
+    /* Discard the first conversion with the LED off to preserve pulse timing. */
+    uint16_t discarded;
+    if (!convert_channel(&discarded)) {
+        return false;
+    }
+    adc_flag_clear(ADC2, ADC_CCE_FLAG);
 
     /* GP2Y1010AU0F: active-low LED pulse, sample at 280 us, off at 320 us.
        Keep interrupts enabled outside this short pulse. SysTick is owned by LiteOS. */
@@ -83,7 +90,7 @@ AdcSensorStatus adc_sensors_init(void)
     gpio_default_para_init(&pin);
     pin.gpio_mode = GPIO_MODE_ANALOG;
     pin.gpio_pull = GPIO_PULL_NONE;
-    pin.gpio_pins = GPIO_PINS_4 | GPIO_PINS_5 | GPIO_PINS_6;
+    pin.gpio_pins = GPIO_PINS_4 | GPIO_PINS_5 | GPIO_PINS_6 | GPIO_PINS_7;
     gpio_init(GPIOA, &pin);
 
     /* Preload the output latch high before enabling the dust LED output. */
@@ -136,6 +143,9 @@ AdcSensorStatus adc_sensors_read(AdcSensorSample *sample)
     }
     if (!read_channel(ADC_CHANNEL_4, &result.gas)) {
         return ADC_SENSORS_GAS_TIMEOUT;
+    }
+    if (!read_channel(ADC_CHANNEL_7, &result.pa7)) {
+        return ADC_SENSORS_PA7_TIMEOUT;
     }
     if (!read_dust(&result.dust)) {
         return ADC_SENSORS_DUST_TIMEOUT;

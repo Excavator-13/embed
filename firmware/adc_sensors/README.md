@@ -7,6 +7,7 @@
 | GL5528 光敏电阻 | PA5 / ADC2_IN5 | `light_raw`、`light_adc_pct` |
 | MQ-2 可燃气体 | PA4 / ADC2_IN4 | `gas_raw`、`gas_adc_pct` |
 | GP2Y1010AU0F 粉尘 | PA6 / ADC2_IN6，PC8 控制 LED | `dust_raw`、`pm25_course_est` |
+| 扩展板诊断输入（12 月 29 日版） | PA7 / ADC2_IN7 | `pa7_raw` |
 
 课件气体驱动中 PA4 初始化与通道 5 读取不一致，此处使用通道 4。ADC 结果范围为 0～4095，百分比按 `raw × 100 / 4095` 计算，代表 ADC 满量程比例。光敏电阻分压电路的输出与照度变化有关，还需实物标定才能换算 lux。气体传感器也需标定才能换算浓度。PM2.5 留存原始 ADC 计数，并按课件 `0.17 × raw − 0.1` 输出非负估算值（µg/m³），实际浓度换算待校准。
 
@@ -77,3 +78,11 @@ ADC2 light=PA5 gas=PA4 dust=PA6 LED=PC8
 | 第 2 轮 `20261228_115654_car2_adc_flashlight_2.log` | 20 s / 94 组 | 恒定 **`4095`**（100%，均值 `4095.0`） | `107～123`（均值 `116.9`） | `1048～1312`（均值 `1161.6`，`178.06～222.94 µg/m³`） |
 
   - 已核对固件 `adc_sensors.c` 与课程文档 `08.AT32芯片外设驱动_车身传感器之光照度数据采集.docx`（第 10～11 页）配置一致（`ADC2`、`PA5 / ADC_CHANNEL_5`）。2 号车 `light_raw` 恒定满量程 `4095`（无手电筒照射下跌响应），`dust_raw` 高于 1 号车；两辆车均未在 `PA5` 测到有效光照变化，待进一步对照实际硬件走线（原理图第 7 页标有 `LDR_ADC1`/`LDR_ADC2` 且主板 `PA4～PA6` 标为 SPI）。
+
+### 2026-12-29 四通道诊断版
+
+每次切换 ADC 通道均丢弃第一次转换，再读取正式值。粉尘通道先在 LED 关闭时做首采，正式转换仍在 LED 脉冲的 280 µs 开始，320 µs 熄灭 LED。USART2（115200 8N1）启动标识含 `aux=PA7 dummy=1`，每组采样额外输出 `pa7_raw`，PA7 超时报告 `pa7_timeout pin=PA7`。
+
+OpenHarmony 4.1 mini 完整构建通过。BIN 为 158232 字节，已核对与 ELF 转出的镜像一致。烧录前按校验文件核对 SHA-256，目标为 HIHOPE-HH-SLHSP104 / AT32F403A，烧录起始地址为 `0x08000000`，开启下载后校验。[AT32-ADC-Diagnostics-20261229.bin](../AT32-ADC-Diagnostics-20261229/AT32-ADC-Diagnostics-20261229.bin) · [SHA256SUMS](../AT32-ADC-Diagnostics-20261229/SHA256SUMS)
+
+待在 2 号车烧录并验证启动标识。遮住黑色磁吸光敏块侧面的 X 开口，再用手电筒对准开口直射，在同一段日志里对比 `light_raw` 和 `pa7_raw`。若两路都无可辨别的响应，现场核对模块槽位与实际走线，再测模块输出和对应 ADC 引脚的电压。
