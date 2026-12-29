@@ -12,12 +12,14 @@ typedef enum {
     ADC_SENSORS_LIGHT_TIMEOUT,
     ADC_SENSORS_GAS_TIMEOUT,
     ADC_SENSORS_DUST_TIMEOUT,
+    ADC_SENSORS_PA7_TIMEOUT,
 } AdcSensorStatus;
 
 typedef struct {
     uint16_t light;
     uint16_t gas;
     uint16_t dust;
+    uint16_t pa7;
 } AdcSensorSample;
 
 /* ADC2 is owned by this demo. Call read from a single sampling thread. */
