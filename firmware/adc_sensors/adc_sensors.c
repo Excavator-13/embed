@@ -65,7 +65,7 @@ static bool read_dust(uint16_t *value)
     return ready;
 }
 
-AdcSensorStatus adc_sensors_init(void)
+AdcSensorStatus adc_sensors_init(bool slow)
 {
     /* Use the Cortex-M4 cycle counter without changing the kernel's SysTick. */
     cycles_per_us = system_core_clock / 1000000U;
@@ -103,7 +103,7 @@ AdcSensorStatus adc_sensors_init(void)
     gpio_init(GPIOC, &pin);
 
     adc_reset(ADC2);
-    crm_adc_clock_div_set(CRM_ADC_DIV_6);
+    crm_adc_clock_div_set(slow ? CRM_ADC_DIV_16 : CRM_ADC_DIV_6);
     adc_combine_mode_select(ADC_INDEPENDENT_MODE);
     adc_base_config_type config;
     adc_base_default_para_init(&config);
@@ -135,20 +135,35 @@ AdcSensorStatus adc_sensors_init(void)
     return ADC_SENSORS_OK;
 }
 
+static bool read_light_series(uint16_t values[PA5_COUNT])
+{
+    /* r0 is the first conversion after switching. Do not discard or log here. */
+    adc_ordinary_channel_set(ADC2, ADC_CHANNEL_5, 1, ADC_SAMPLETIME_239_5);
+    for (unsigned int i = 0; i < PA5_COUNT; ++i) {
+        if (!convert_channel(&values[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
 AdcSensorStatus adc_sensors_read(AdcSensorSample *sample)
 {
     AdcSensorSample result;
-    if (!read_channel(ADC_CHANNEL_5, &result.light)) {
-        return ADC_SENSORS_LIGHT_TIMEOUT;
-    }
     if (!read_channel(ADC_CHANNEL_4, &result.gas)) {
         return ADC_SENSORS_GAS_TIMEOUT;
     }
-    if (!read_channel(ADC_CHANNEL_7, &result.pa7)) {
-        return ADC_SENSORS_PA7_TIMEOUT;
+    if (!read_light_series(result.after_pa4)) {
+        return ADC_SENSORS_LIGHT_TIMEOUT;
     }
     if (!read_dust(&result.dust)) {
         return ADC_SENSORS_DUST_TIMEOUT;
+    }
+    if (!read_light_series(result.after_pa6)) {
+        return ADC_SENSORS_LIGHT_TIMEOUT;
+    }
+    if (!read_channel(ADC_CHANNEL_7, &result.pa7)) {
+        return ADC_SENSORS_PA7_TIMEOUT;
     }
     *sample = result;
     return ADC_SENSORS_OK;
