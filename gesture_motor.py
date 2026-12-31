@@ -4,7 +4,11 @@ import math
 import time
 from contextlib import ExitStack
 
-RUN = "run 4 50 300"
+PWM = 65
+DURATION_MS = 1000
+ACK_GRACE = 0.3
+RUN = f"run 4 {PWM} {DURATION_MS}"
+RUN_ACK = f"MOTOR RUN wheel=4 pwm={PWM} duration_ms={DURATION_MS}".encode("ascii")
 STOP = "stop"
 HOLD = 0.5
 MAX_GAP = 0.25
@@ -102,14 +106,14 @@ class Motor:
         if self.port is not None:
             self.port.reset_input_buffer()
         self.started = False
-        self.deadline = time.monotonic() + 0.6
+        self.deadline = time.monotonic() + DURATION_MS / 1000 + ACK_GRACE
         self.send(RUN)
 
     def poll(self):
         if self.deadline is None:
             return
         if self.port is None:
-            if time.monotonic() >= self.deadline - 0.3:
+            if time.monotonic() >= self.deadline - ACK_GRACE:
                 self.deadline = None
                 print("DRY timed stop", flush=True)
             return
@@ -118,13 +122,15 @@ class Motor:
             if not self.port.in_waiting:
                 break
             line = self.port.readline().strip()
-            if line == b"MOTOR RUN wheel=4 pwm=50 duration_ms=300":
+            if line == RUN_ACK:
                 self.started = True
                 print("RX", line.decode(), flush=True)
             elif line == b"MOTOR STOPPED (timed) source=tmr6" and self.started:
                 self.deadline = None
                 print("RX", line.decode(), flush=True)
                 return
+            elif line.startswith((b"M1 ", b"M2 ", b"M3 ", b"M4 ")):
+                print("RX", line.decode("ascii", "replace"), flush=True)
             elif line.startswith((b"MOTOR", b"Motor", b"Invalid", b"RX error")):
                 raise RuntimeError("电机回执异常: %r" % line)
         if time.monotonic() >= self.deadline:
@@ -135,8 +141,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="仅加载模型并推理空白帧")
     parser.add_argument("--camera", type=int, default=0)
-    parser.add_argument("--port", help="底盘 USART1，例如 /dev/ttyUSB0 或 COM5")
+    parser.add_argument("--port", help="底盘 USART1，例如 /dev/myserial 或 COM5")
     parser.add_argument("--allow-run", action="store_true", help="确认断开充电器、四轮悬空、电压 ≥10.2 V")
+    parser.add_argument("--once", action="store_true", help="一次运行结束或提前停车后退出")
     parser.add_argument("--preview", action="store_true", help="显示画面，按 q 退出")
     args = parser.parse_args()
     if args.check and (args.port or args.allow_run):
@@ -174,6 +181,7 @@ def main():
             port.reset_input_buffer()
         motor.stop()
         trigger = Trigger()
+        fired = False
         previous = None
         while True:
             start = time.monotonic()
@@ -190,9 +198,12 @@ def main():
                 motor.stop()
             elif command == RUN:
                 motor.run()
+                fired = True
             motor.poll()
             if motor.deadline is None:
                 trigger.active = False
+                if fired and args.once:
+                    break
             label = trigger.pose + (" ARMED" if trigger.armed else " LOCKED")
             if label != previous:
                 print(label, flush=True)

@@ -20,12 +20,12 @@ from serial.tools import list_ports
 
 DEFAULT_BAUD = 115200
 DEFAULT_LOG_DIR = Path("serial_logs")
-RUN_COMMAND_RE = re.compile(r"^run(?:\s|$)")
+RUN_COMMAND_RE = re.compile(r"^(?:run|go|keep)(?:\s|$)")
 TAG_SANITIZE_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 def is_run_command(text):
-    """判断是否为电机驱动的 run 指令。"""
+    """判断是否为启动或维持电机的 run、go 或 keep 指令。"""
     return bool(RUN_COMMAND_RE.match(text.strip()))
 
 
@@ -49,7 +49,7 @@ def validate_commands(commands, allow_run=False):
         canonical = payload.decode("ascii").rstrip("\n")
         if is_run_command(canonical) and not allow_run:
             raise ValueError(
-                "拒绝发送电机 run 命令：请先确认已拔充电器、四轮悬空、"
+                "拒绝发送电机 run/go/keep 命令：请先确认已拔充电器、四轮悬空、"
                 "万用表实测电压 ≥ 10.2 V 后再加 --allow-run。"
             )
         prepared.append((canonical, payload))
@@ -415,7 +415,7 @@ def build_parser():
     p_cmd.add_argument("--send", action="append", required=True, help="待发送 ASCII 指令（可多次指定）")
     p_cmd.add_argument("--delay-before", type=float, default=0.5, help="首条指令前监听时长（秒，默认 0.5）")
     p_cmd.add_argument("--wait", type=float, default=1.5, help="每条指令后等待读取时长（秒，默认 1.5）")
-    p_cmd.add_argument("--allow-run", action="store_true", help="显式允许发送电机 run 指令")
+    p_cmd.add_argument("--allow-run", action="store_true", help="显式允许发送电机 run/go/keep 指令")
     p_cmd.add_argument("--stop-on-exit", action="store_true", help="异常中断退出前强制补发 stop")
 
     p_shell = sub.add_parser("shell", help="交互式串口终端（支持 :note 备注与日志留档）")

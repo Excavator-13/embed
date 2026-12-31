@@ -22,6 +22,7 @@ static const MotorPins motors[MOTOR_COUNT] = {
 static volatile MotorState state = MOTOR_STOP_COMMAND;
 static bool initialized;
 static uint32_t timeout_prescaler;
+static uint32_t timeout_ms;
 
 void TMR6_GLOBAL_IRQHandler(void);
 
@@ -123,9 +124,29 @@ bool motor_init(void)
 
 bool motor_run(uint8_t wheel, int16_t pwm, uint32_t duration_ms)
 {
-    uint32_t compare = motor_duty_compare(pwm);
-    if (!initialized || wheel >= MOTOR_COUNT || compare == 0U ||
-        duration_ms == 0U || duration_ms > MOTOR_MAX_DURATION_MS) {
+    if (wheel >= MOTOR_COUNT) {
+        return false;
+    }
+    int16_t outputs[MOTOR_COUNT] = {0};
+    outputs[wheel] = pwm;
+    return motor_run_group(outputs, duration_ms);
+}
+
+bool motor_run_group(const int16_t pwm[MOTOR_COUNT], uint32_t duration_ms)
+{
+    if (!initialized || duration_ms == 0U || duration_ms > MOTOR_MAX_DURATION_MS) {
+        return false;
+    }
+    uint32_t compare[MOTOR_COUNT];
+    bool any = false;
+    for (unsigned int i = 0; i < MOTOR_COUNT; ++i) {
+        compare[i] = motor_duty_compare(pwm[i]);
+        if (pwm[i] != 0 && compare[i] == 0U) {
+            return false;
+        }
+        any = any || compare[i] != 0U;
+    }
+    if (!any) {
         return false;
     }
     uint32_t mask = __get_PRIMASK();
@@ -135,12 +156,9 @@ bool motor_run(uint8_t wheel, int16_t pwm, uint32_t duration_ms)
         return false;
     }
     stop_outputs();
-    const MotorPins *motor = &motors[wheel];
-    tmr_channel_select_type channel = pwm > 0 ? motor->channel_a : motor->channel_b;
-    uint16_t pin = pwm > 0 ? motor->pin_a : motor->pin_b;
-
     /* TMR6 is a one-shot, independent of the sampling/serial thread. */
     tmr_counter_enable(TMR6, AT_FALSE);
+    timeout_ms = duration_ms;
     tmr_base_init(TMR6, duration_ms * 10U - 1U, timeout_prescaler);
     tmr_counter_value_set(TMR6, 0U);
     tmr_one_cycle_mode_enable(TMR6, AT_TRUE);
@@ -149,11 +167,31 @@ bool motor_run(uint8_t wheel, int16_t pwm, uint32_t duration_ms)
     tmr_interrupt_enable(TMR6, TMR_OVF_INT, AT_TRUE);
     state = MOTOR_RUNNING;
     tmr_counter_enable(TMR6, AT_TRUE);
-    tmr_channel_value_set(motor->timer, channel, compare);
-    /* Only connect the selected input to PWM. The other stays at GPIO low. */
-    pin_mode(motor->port, pin, GPIO_MODE_MUX);
+    for (unsigned int i = 0; i < MOTOR_COUNT; ++i) {
+        if (compare[i] == 0U) {
+            continue;
+        }
+        const MotorPins *motor = &motors[i];
+        bool forward = pwm[i] > 0;
+        tmr_channel_value_set(motor->timer, forward ? motor->channel_a : motor->channel_b, compare[i]);
+        pin_mode(motor->port, forward ? motor->pin_a : motor->pin_b, GPIO_MODE_MUX);
+    }
     __set_PRIMASK(mask);
     return true;
+}
+
+/* Never re-enable outputs or clear a pending expiry when renewing a live pulse. */
+bool motor_renew(uint32_t remaining_ms)
+{
+    uint32_t mask = __get_PRIMASK();
+    __disable_irq();
+    bool live = state == MOTOR_RUNNING && remaining_ms > 0U && remaining_ms <= timeout_ms &&
+                tmr_flag_get(TMR6, TMR_OVF_FLAG) == RESET;
+    if (live) {
+        tmr_counter_value_set(TMR6, (timeout_ms - remaining_ms) * 10U);
+    }
+    __set_PRIMASK(mask);
+    return live;
 }
 
 MotorState motor_stop(MotorState reason)

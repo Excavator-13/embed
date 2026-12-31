@@ -73,11 +73,26 @@ class ProtocolTest(unittest.TestCase):
         motor = Motor(port)
         motor.stop()
         motor.run()
-        port.lines.extend([b"M4 count=0", b"MOTOR RUN wheel=4 pwm=50 duration_ms=300",
+        port.lines.extend([b"M4 count=0", b"MOTOR RUN wheel=4 pwm=65 duration_ms=1000",
                            b"MOTOR STOPPED (timed) source=tmr6"])
         motor.poll()
         self.assertIsNone(motor.deadline)
-        self.assertEqual(port.writes, [b"stop\n", b"run 4 50 300\n"])
+        self.assertEqual(port.writes, [b"stop\n", b"run 4 65 1000\n"])
+
+    def test_full_second_pulse(self):
+        for port in (None, Port()):
+            motor = Motor(port)
+            with patch("gesture_motor.time.monotonic", return_value=10) as clock:
+                motor.run()
+                clock.return_value = 10.95
+                motor.poll()
+                self.assertIsNotNone(motor.deadline)
+                clock.return_value = 11.05
+                motor.poll()
+                if port is None:
+                    self.assertIsNone(motor.deadline)
+                else:
+                    self.assertAlmostEqual(motor.deadline, 11.3)
 
     def test_refusal_and_timeout(self):
         for reply in (b"Motor refused", b"MOTOR STOPPED (timed) source=tmr6", b"M4 count=0"):
