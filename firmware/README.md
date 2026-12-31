@@ -5,6 +5,7 @@
 - 实验二任务二、三 [HelloWorld + PC1](PC1编译记录.md)。
 - 实验二任务四 [底层 C 电机及编码器](motor_demo/README.md)和[烧录说明](motor_demo/烧录说明.txt)。
 - 实验三任务五、六 [I²C 温湿度、气压](i2c_sensors/README.md)、[ADC 光照、可燃气体、PM2.5](adc_sensors/README.md)和 [Windows 烧录说明](传感器烧录说明.txt)。
+  - 任务六优先使用 [PA5 降频重采版](adc_sensors/README.md#2026-12-29-pa5-降频重采版)，比较 DIV6、DIV16 下两种前置通道的影响。[烧录文件](./AT32-ADC-Settling-20261229/)随仓库提供。[四通道诊断版](adc_sensors/README.md#2026-12-29-四通道诊断版)保留作对照。[1 号车已完成两项实测](adc_sensors/README.md#2026-12-29-1-号车-adc-实测)，2 号车待做降频重采对照。
 - 实验三任务七 [GPS／北斗](gps_demo/README.md)。
 - 实验三任务八 [RTOS 调度](rtos_demo/README.md)。
 - 拓展任务九 [停车防盗报警](anti_theft/README.md)，含串口指令、手转车轮验收步骤和本机复验命令。
