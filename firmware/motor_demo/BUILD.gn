@@ -3,6 +3,7 @@ static_library("motor_demo") {
     "encoder.c",
     "main.c",
     "motor.c",
+    "motor_serial.c",
     "motor_logic.c",
   ]
 

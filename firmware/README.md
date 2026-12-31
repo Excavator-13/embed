@@ -9,6 +9,7 @@
 - 实验三任务七 [GPS／北斗](gps_demo/README.md)。
 - 实验三任务八 [RTOS 调度](rtos_demo/README.md)。
 - 拓展任务九 [停车防盗报警](anti_theft/README.md)，含串口指令、手转车轮验收步骤和本机复验命令。
+- 拓展任务十 [四轮手势控制 V2](gesture_drive/README.md)，独立固件和串口协议，已烧录并通过悬空前进和后退验收，左右平移未实测，本次实验已结束。
 
 `artifacts/` 目录保存在各协作者本地。Git 中包含源码、构建记录和部分发布的 BIN。需要本地 ZIP、其他构建产物或完整日志时，可向持有产物的协作者获取。Windows / Linux 现场串口监听、交互发令与时间戳日志归档可使用仓库根目录的 [at32_serial.py](../at32_serial.py)。
 
