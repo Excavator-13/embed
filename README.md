@@ -7,17 +7,17 @@
 ## 连接小车
 
 ```sh
-ssh jetson@10.54.206.87
+ssh jetson@10.211.211.87
 ```
 
-这是 2026-12-15 用户提供的最新地址，尚待连接小车时验证。原地址 `10.207.12.87` 当日连接超时。
+这是 2026-12-31 用户提供的地址，尚待本轮登录验证。
 
 2026-11-24 已修正小车 `~/.ssh/authorized_keys` 中原公钥的字符抄写错误，使用本机现有 Ed25519 密钥、禁用密码回退的实测登录成功。原文件已备份到小车 `~/.ssh/authorized_keys.before-fix-20261124-145957`。
 
 需要明确使用密码时执行下列命令；密码不写入脚本或仓库。
 
 ```sh
-ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive jetson@10.54.206.87
+ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive jetson@10.211.211.87
 ```
 
 ## 实验入口
@@ -26,6 +26,38 @@ ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-int
 - 新底层固件的烧录、串口与现场诊断见[固件目录](firmware/README.md)和[下一轮步骤](交接.md#开始下一轮的步骤)。
 - 拓展任务九[停车防盗报警](firmware/anti_theft/README.md)使用独立固件，已完成构建、烧录和四轮触发实车验收。
 - 原底盘固件的编码器标定、测速和轮缘里程见[实验实施说明](实验实施说明.md)。黑屏、旧电机停机异常和附件搜索见[排查记录](排查记录20261124.md)。
+
+## 拓展任务十 手势控制单轮
+
+现场进度和接手步骤见[任务十交接](任务十交接.md)。
+
+[gesture_motor.py](gesture_motor.py) 用 OpenCV 读取 RGB 画面，MediaPipe Hands 提取手部关键点，Python 根据关节弯曲和指尖位置区分握拳与单伸食指。拇指不参与判断。V1 只驱动悬空的 M4，不做整车移动。
+
+### 安装和预演
+
+在连接摄像头的上位机使用独立 Python 3.10 环境。MediaPipe 0.10.18 自带模型，无需训练或另下权重。官方提供 Linux ARM64 的 Python 3.10 安装包，车上原有 Python 3.8 不适用这份依赖清单。不要替换系统 Python。
+
+```sh
+python3.10 -m venv ~/gesture-env
+source ~/gesture-env/bin/activate
+python -m pip install -r requirements-gesture.txt
+python gesture_motor.py --check
+python gesture_motor.py --camera 0 --preview
+```
+
+`--check` 只推理空白帧。预演默认不开串口，无桌面时去掉 `--preview`，按实际 RGB 设备调整编号。握拳保持 0.5 秒看到 `fist ARMED`，再单伸食指保持 0.5 秒，应只打印一次 `DRY run 4 50 300`。持续伸指不重复触发。重新握拳后才能再次触发。丢手、检测到两只手、其他手势或帧间隔超过 250 ms 会解除待命。预览按 q 退出，终端按 Ctrl+C 退出。
+
+### 悬空联调
+
+1. 按[交接流程](交接.md#开始下一轮的步骤)确认回刷路径和现场条件。复用 [M2 极性修正版](firmware/AT32-Motor-M2-Polarity-20261228/README.txt)，核对 SHA-256。若仍运行传感器固件，先回刷电机版，确认 USART1 的 `MOTOR READY` 和 `limit_pct=80`。无需执行 M2 反向测试。
+2. 拔充电器，悬空四轮，确认可及时断电，外部电表核实电压至少 10.2 V。核对板载 CH340 串口及占用，关闭其他串口程序。先完成预演，再将下方示例端口替换为实际端口。
+3. 仅测试 M4 正向 50% PWM、每次 300 ms。程序先发 `stop` 核对回执，触发后核对 `MOTOR RUN` 和 `source=tmr6`。动作中握拳、丢手或识别不确定会发 `stop`，退出时也会尝试停车。摄像头卡住或串口断开时依靠下位机限时关断。串口回执只能确认输出状态，需现场观察起转和停稳，每次停稳后才能重新握拳。异常时立即断电。
+
+```sh
+python gesture_motor.py --camera 0 --port /dev/ttyUSB0 --allow-run
+```
+
+离线测试可用 `python -m unittest -v test_gesture_motor.py`。已在本机验证空白帧推理和虚拟串口，Jetson 环境、真人识别及 M4 短脉冲起转待实测。
 
 ## AT32 固件串口联调脚本
 
